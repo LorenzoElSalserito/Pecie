@@ -32,6 +32,9 @@ function runOrThrow(command, args, options = {}) {
     stdio: 'inherit',
     ...options
   })
+  if (result.error) {
+    throw result.error
+  }
   if (result.status !== 0) {
     throw new Error(`Command failed: ${command} ${args.join(' ')}`)
   }
@@ -47,7 +50,7 @@ async function downloadFile(url, destinationPath) {
   await writeFile(destinationPath, bytes)
 }
 
-async function extractArchive(archivePath, archiveType, outputDirectory) {
+export async function extractArchive(archivePath, archiveType, outputDirectory) {
   if (archiveType === 'tar.gz') {
     runOrThrow('tar', ['-xzf', archivePath, '-C', outputDirectory], { cwd: repoRoot })
     return
@@ -55,9 +58,11 @@ async function extractArchive(archivePath, archiveType, outputDirectory) {
 
   if (archiveType === 'zip') {
     if (process.platform === 'win32') {
+      // Use Windows' libarchive-based tar, avoiding inherited PowerShell modules.
+      const windowsTar = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
       runOrThrow(
-        'powershell.exe',
-        ['-NoProfile', '-Command', `Expand-Archive -Path "${archivePath}" -DestinationPath "${outputDirectory}" -Force`],
+        windowsTar,
+        ['-xf', archivePath, '-C', outputDirectory],
         { cwd: repoRoot }
       )
       return
@@ -237,4 +242,6 @@ async function main() {
   }
 }
 
-await main()
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main()
+}

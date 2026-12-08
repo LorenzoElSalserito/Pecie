@@ -13,7 +13,7 @@
     "version:bump": "node scripts/version-bump.mjs",
     "version:show": "node scripts/version-bump.mjs --no-bump --dry-run",
     "verify:packaging": "node scripts/verify-packaging.mjs",
-    "test:packaging": "node --test test/release-packaging.test.mjs",
+    "test:packaging": "node --test test/release-packaging.test.mjs test/pandoc-runtime.test.mjs",
     "generate:types": "node ./scripts/generate-types.mjs",
     "rebuild:native": "node ./scripts/rebuild-native.mjs",
     "rebuild:native:desktop": "node ./scripts/rebuild-native.mjs --desktop-only",
