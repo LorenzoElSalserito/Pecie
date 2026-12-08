@@ -8,15 +8,13 @@ Tutte le modifiche rilevanti a Pecie sono documentate in questo file secondo
 ## [0.2.2] - 2026-12-08
 
 ### Fixed
+- Build Windows: lo ZIP Pandoc viene estratto con `tar.exe` di sistema, evitando il caricamento di moduli Archive di PowerShell 7 dentro Windows PowerShell. Gli errori dell'estrattore interrompono subito il bootstrap; checksum e verifica del binario restano attivi.
 - Import di pacchetti condivisi: la nuova cronologia snapshot viene compressa esplicitamente prima di restituire il progetto, anche con Git 2.56 e manutenzione geometrica. Eliminata la dipendenza dalla soglia di auto-GC; test esistenti invariati.
 
 ### Added
 - Invito mensile al sostegno di Pecie dopo caricamento del profilo e conclusione del tutorial: primo mese silenzioso, una comparsa al primo avvio di ogni mese successivo, senza arretrati o disattivazione permanente. Chiusura immediata con «Non ora», X o Esc.
 - Modale editoriale localizzata nelle sei lingue, con marchio esistente, scelta 5/10/25/50 € o altro importo e 10 € suggerito. PayPal si apre nel browser soltanto dopo azione esplicita; nessun dato di pagamento viene acquisito o confermato dall'app.
 - Stato mensile locale indipendente da preferenze e progetti, scrittura tramite file temporaneo e rename, protezione dalle richieste concorrenti nel processo e nuova copertura automatica dei confini di calendario e del flusso desktop. Test precedenti invariati.
-
-### Changed
-- Documentazione interna allineata su PRD, TRD, workflow, brief di design e schema backend. PLAN esteso in appendice: tre sprint preliminari di pulizia a test invariati prima dello sprint GUI, tutti ancora da avviare; ogni chiusura richiede PATCH +1, changelog, build e verifiche finali.
 
 ## [0.2.1] - 2026-10-28
 

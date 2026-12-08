@@ -7,6 +7,7 @@
       "urgency": "medium",
       "maintainer": "Lorenzo DM <commercial.lorenzodm@gmail.com>",
       "entries": [
+        "Fixed: Build Windows: lo ZIP Pandoc viene estratto con `tar.exe` di sistema, evitando il caricamento di moduli Archive di PowerShell 7 dentro Windows PowerShell. Gli errori dell'estrattore interrompono subito il bootstrap; checksum e verifica del binario restano attivi.",
         "Fixed: Import di pacchetti condivisi: la nuova cronologia snapshot viene compressa esplicitamente prima di restituire il progetto, anche con Git 2.56 e manutenzione geometrica. Eliminata la dipendenza dalla soglia di auto-GC; test esistenti invariati.",
         "Added: Invito mensile al sostegno di Pecie dopo caricamento del profilo e conclusione del tutorial: primo mese silenzioso, una comparsa al primo avvio di ogni mese successivo, senza arretrati o disattivazione permanente. Chiusura immediata con «Non ora», X o Esc.",
         "Added: Modale editoriale localizzata nelle sei lingue, con marchio esistente, scelta 5/10/25/50 € o altro importo e 10 € suggerito. PayPal si apre nel browser soltanto dopo azione esplicita; nessun dato di pagamento viene acquisito o confermato dall'app.",
