@@ -107,6 +107,16 @@ export class PrivacyService {
   private async collectDescriptors(input: GetPrivacyInventoryRequest): Promise<InventoryDescriptor[]> {
     const descriptors: InventoryDescriptor[] = [
       {
+        absolutePath: path.join(this.userDataDirectory, 'monthly-support.json'),
+        relativePath: 'monthly-support.json',
+        category: 'settings',
+        label: 'Monthly support reminder',
+        containsSensitiveData: false,
+        deletable: false,
+        source: 'app',
+        descriptionKey: 'privacy.item.monthlySupport'
+      },
+      {
         absolutePath: path.join(this.userDataDirectory, 'app-settings.json'),
         relativePath: 'app-settings.json',
         category: 'settings',

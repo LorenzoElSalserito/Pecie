@@ -15,6 +15,7 @@ import { ExportDialog } from './components/ExportDialog'
 import { GuideCenterDialog } from './components/GuideCenterDialog'
 import { InfoDialog } from './components/InfoDialog'
 import { Launcher } from './components/Launcher'
+import { MonthlySupportDialog } from './components/MonthlySupportDialog'
 import { OnboardingOverlay } from './components/OnboardingOverlay'
 import { OpenProjectDialog } from './components/OpenProjectDialog'
 import { ProjectLibraryDialog } from './components/ProjectLibraryDialog'
@@ -46,6 +47,23 @@ function AppShell(): React.JSX.Element {
   const [activeTutorialId, setActiveTutorialId] = useState<string | null>(null)
   const [settingsPreview, setSettingsPreview] = useState<Pick<AppSettings, 'theme' | 'fontPreference' | 'uiZoom'> | null>(null)
   const lastToastRef = useRef<{ message: string; tone: ToastTone; at: number } | null>(null)
+  const supportCheckedRef = useRef(false)
+  const [isSupportOpen, setIsSupportOpen] = useState(false)
+
+  const readyForSupport = Boolean(bootstrap && !bootstrap.firstRun && (
+    bootstrap.settings.onboardingCompleted ||
+    bootstrap.settings.tutorialProgress.completedTutorialIds.includes('launcher-basics') ||
+    bootstrap.settings.tutorialProgress.skippedTutorialIds.includes('launcher-basics')
+  )) && activeTutorialId === null && !isSettingsOpen && !isGuideCenterOpen && !isInfoOpen &&
+    !isOpenDialogOpen && !isProjectLibraryOpen && !isExportOpen && !isShareOpen && !previewAttachment
+
+  useEffect(() => {
+    if (!readyForSupport || supportCheckedRef.current) return
+    supportCheckedRef.current = true
+    void window.pecie.invokeSafe('support:claimMonthlyReminder', {})
+      .then((response) => setIsSupportOpen(response.show))
+      .catch(() => { /* An optional appeal never interrupts access to local work. */ })
+  }, [readyForSupport])
 
   const loadBootstrap = useCallback(async () => {
     const response = await window.pecie.invokeSafe('settings:bootstrap', {})
@@ -238,6 +256,7 @@ function AppShell(): React.JSX.Element {
           tutorialProgress={settings.tutorialProgress}
         />
         <InfoDialog locale={locale} onClose={() => setIsInfoOpen(false)} open={isInfoOpen} version={desktopPackage.version} />
+        {isSupportOpen && readyForSupport ? <MonthlySupportDialog locale={locale} onClose={() => setIsSupportOpen(false)} /> : null}
         <a className="skip-link" href="#app-main-content">
           {t(locale, 'skipToContent')}
         </a>

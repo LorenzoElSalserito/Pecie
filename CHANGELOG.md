@@ -5,6 +5,16 @@ Tutte le modifiche rilevanti a Pecie sono documentate in questo file secondo
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-08
+
+### Added
+- Invito mensile al sostegno di Pecie dopo caricamento del profilo e conclusione del tutorial: primo mese silenzioso, una comparsa al primo avvio di ogni mese successivo, senza arretrati o disattivazione permanente. Chiusura immediata con «Non ora», X o Esc.
+- Modale editoriale localizzata nelle sei lingue, con marchio esistente, scelta 5/10/25/50 € o altro importo e 10 € suggerito. PayPal si apre nel browser soltanto dopo azione esplicita; nessun dato di pagamento viene acquisito o confermato dall'app.
+- Stato mensile locale indipendente da preferenze e progetti, scrittura tramite file temporaneo e rename, protezione dalle richieste concorrenti nel processo e nuova copertura automatica dei confini di calendario e del flusso desktop. Test precedenti invariati.
+
+### Changed
+- Documentazione interna allineata su PRD, TRD, workflow, brief di design e schema backend. PLAN esteso in appendice: tre sprint preliminari di pulizia a test invariati prima dello sprint GUI, tutti ancora da avviare; ogni chiusura richiede PATCH +1, changelog, build e verifiche finali.
+
 ## [0.2.1] - 2026-10-28
 
 ### Fixed

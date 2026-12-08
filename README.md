@@ -219,3 +219,9 @@ Pecie keeps the core writing workflow on the user device.
 - Exports are produced locally
 - Sharing is explicit and reviewable
 - Plugins are local, permissioned, and sandboxed
+
+## Supporting Pecie
+
+Pecie invites you to support its maintenance once per calendar month, at the first launch after the initial month of use. The invitation waits until your local profile and onboarding are ready. You can always close it with **Not now**, the close button, Escape, or a click outside; there is no permanent off switch.
+
+Contributions are voluntary and unlock no additional features. Choose €5, €10 (suggested), €25, €50, or another amount, then explicitly open [PayPal](https://www.paypal.com/paypalme/lorenzodemarco92) in your browser. The app starts no subscription and neither receives nor verifies payment data. The reminder keeps only a month value on your device, separately from your projects and preferences.

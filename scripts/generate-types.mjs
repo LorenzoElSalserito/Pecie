@@ -1316,6 +1316,14 @@ export interface AppSettings {
 
 export type AppBootstrapRequest = Record<string, never>
 
+export interface ClaimMonthlySupportResponse {
+  show: boolean
+}
+
+export interface OpenDonationRequest {
+  amount: 5 | 10 | 25 | 50 | 'other'
+}
+
 export interface AppBootstrapResponse {
   settings: AppSettings
   defaults: {
@@ -1428,6 +1436,14 @@ export interface PrepareUninstallResponse {
 }
 
 export type IpcContractMap = {
+  'support:claimMonthlyReminder': {
+    request: Record<string, never>
+    response: ClaimMonthlySupportResponse
+  }
+  'support:openDonation': {
+    request: OpenDonationRequest
+    response: { opened: boolean }
+  }
   'settings:bootstrap': {
     request: AppBootstrapRequest
     response: AppBootstrapResponse

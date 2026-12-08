@@ -1,6 +1,7 @@
-import { ipcMain } from 'electron'
+import { ipcMain, shell } from 'electron'
 
 import type { IpcContractMap } from '@pecie/schemas'
+import { donationUrlFor } from '@pecie/schemas'
 
 import { AppSettingsService } from '../app/app-settings-service'
 import { AppLoggerService } from '../logging/app-logger-service'
@@ -11,6 +12,11 @@ export function registerSettingsHandlers(
   privacyService: PrivacyService,
   logger: AppLoggerService
 ): void {
+  ipcMain.handle('support:claimMonthlyReminder', async () => appSettingsService.claimMonthlySupport())
+  ipcMain.handle('support:openDonation', async (_event, payload: IpcContractMap['support:openDonation']['request']) => {
+    await shell.openExternal(donationUrlFor(payload.amount))
+    return { opened: true }
+  })
   ipcMain.handle('settings:bootstrap', async () => {
     const response = await appSettingsService.bootstrap()
     await logger.log({

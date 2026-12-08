@@ -1,1 +1,1 @@
-export const donationUrl = 'https://www.paypal.com/paypalme/lorenzodemarco92'
+export { donationUrl } from '@pecie/schemas'

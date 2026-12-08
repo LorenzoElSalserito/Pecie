@@ -18,18 +18,24 @@ import { normalizeFontPreference, validateBinderDocument } from '@pecie/schemas'
 import type { PreviewMode } from '@pecie/schemas'
 
 import { ProjectFileSystem } from '../fs/project-file-system'
+import { MonthlySupportService } from './monthly-support-service'
 
 const SETTINGS_FILENAME = 'app-settings.json'
 export class AppSettingsService {
   private readonly fileSystem = new ProjectFileSystem()
+  private readonly monthlySupport: MonthlySupportService
 
   public constructor(
     private readonly userDataDirectory: string,
     private readonly documentsDirectory: string,
     private readonly systemLocale: string
-  ) {}
+  ) {
+    this.monthlySupport = new MonthlySupportService(userDataDirectory)
+  }
 
   public async bootstrap(): Promise<AppBootstrapResponse> {
+    // A support-state I/O failure must never prevent access to the writing workspace.
+    await this.monthlySupport.initialize().catch((error: unknown) => console.warn('Monthly support unavailable.', error))
     const settingsPath = this.getSettingsPath()
     const fileExists = await access(settingsPath)
       .then(() => true)
@@ -60,6 +66,12 @@ export class AppSettingsService {
     await mkdir(settings.workspaceDirectory, { recursive: true })
     await this.persist(settings)
     return { settings }
+  }
+
+  public async claimMonthlySupport(): Promise<{ show: boolean }> {
+    const settings = await this.readSettings()
+    if (!settings?.authorProfile?.name?.trim()) return { show: false }
+    return this.monthlySupport.claim()
   }
 
   public async getPreviewMode(): Promise<GetPreviewModeResponse> {
