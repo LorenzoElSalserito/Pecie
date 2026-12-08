@@ -200,6 +200,9 @@ export class ShareService {
         GIT_COMMITTER_EMAIL: 'local@pecie.app'
       }
     })
+    // Finish snapshot packing explicitly: newer Git maintenance strategies use
+    // different auto-GC thresholds and may leave small imports unpacked.
+    await execFileAsync('git', ['repack', '-d'], { cwd: projectPath })
   }
 
   private async getAvailableProjectPath(directory: string, desiredName: string): Promise<string> {
