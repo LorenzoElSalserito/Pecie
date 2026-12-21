@@ -18,6 +18,7 @@ To convert an existing Debian package without rebuilding the app or changing its
 node scripts/build-rpm.mjs path/to/pecie_0.1.8_amd64.deb
 ```
 
+
 The RPM is written next to the Debian package. Use this script for Pecie conversions; a direct `alien --to-rpm` invocation does not apply the project's packaging fixes.
 
 ## What Pecie Is For
