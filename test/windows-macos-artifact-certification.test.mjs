@@ -41,11 +41,11 @@ test('certification finds exactly one disk image', async () => {
   }
 })
 
-test('the silent install puts the unquoted install folder last', () => {
+test('the silent install puts the quoted install folder last', () => {
   const args = nsisInstallArguments('C:\\Temp\\Pecie relocated\\pecie')
   assert.equal(args[0], '/S')
   assert.ok(args.includes('/currentuser'))
-  assert.equal(args.at(-1), '/D=C:\\Temp\\Pecie relocated\\pecie')
+  assert.equal(args.at(-1), '/D="C:\\Temp\\Pecie relocated\\pecie"')
 })
 
 test('checked processes see no host PATH in any spelling', () => {
