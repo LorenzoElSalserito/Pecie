@@ -111,6 +111,13 @@ async function sha256(file) {
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))
 
+/** On GitHub Actions, also writes the line as an annotation, which the run page shows without opening the log. */
+function annotate(level, title, message) {
+  if (process.env.GITHUB_ACTIONS !== 'true') return
+  const escape = (text) => String(text).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
+  console.log(`::${level} title=${escape(title).replace(/[:,]/g, ' ')}::${escape(message)}`)
+}
+
 /** Runs `file` with the host PATH disabled and `homeDirectory` as HOME and working folder. */
 function run(file, args, homeDirectory, extraEnv = {}, timeout = 180_000) {
   return execFileAsync(file, args, {
@@ -368,6 +375,7 @@ async function main() {
   } catch (error) {
     process.exitCode = 1
     console.error(`${label} FAIL ${error instanceof Error ? error.message : error}`)
+    annotate('error', label, error instanceof Error ? error.message : error)
     return
   }
 
@@ -377,13 +385,16 @@ async function main() {
   await mkdir(homeDirectory, { recursive: true })
   try {
     const context = { platform, artifact, version, electronVersion, skipGui }
-    for (const line of await certify(context, workDirectory, homeDirectory)) console.log(`${label} ok   ${name}: ${line}`)
+    const results = await certify(context, workDirectory, homeDirectory)
+    for (const line of results) console.log(`${label} ok   ${name}: ${line}`)
     console.log(`${label} PASS ${name}`)
+    annotate('notice', `${label} PASS ${name}`, results.join('\n'))
     console.log(`${label} ${platform === 'win32' ? 'Windows installer' : 'macOS disk image'} certified`)
   } catch (error) {
     process.exitCode = 1
     console.error(`${label} FAIL ${name}: ${error instanceof Error ? error.message : error}`)
     console.error(`${label} certification failed`)
+    annotate('error', `${label} FAIL ${name}`, error instanceof Error ? error.stack ?? error.message : error)
   } finally {
     await rm(workDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 }).catch(() => {})
   }
