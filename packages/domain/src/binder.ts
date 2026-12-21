@@ -1,3 +1,4 @@
+import { UserFacingError } from '@pecie/schemas'
 import type { BinderDocument, BinderNode } from '@pecie/schemas'
 
 function cloneBinder(binder: BinderDocument): BinderDocument {
@@ -16,7 +17,7 @@ function getNodeMap(binder: BinderDocument): Map<string, BinderNode> {
 
 function assertFolder(node: BinderNode | undefined, nodeId: string): asserts node is BinderNode & { type: 'folder'; children: string[] } {
   if (!node || node.type !== 'folder') {
-    throw new Error(`Nodo cartella non trovato: ${nodeId}`)
+    throw new UserFacingError('node-not-found', {}, `folder ${nodeId}`)
   }
 
   node.children ??= []
@@ -74,14 +75,14 @@ export function moveBinderNode(
   targetIndex: number
 ): BinderDocument {
   if (nodeId === binder.rootId) {
-    throw new Error('Il nodo root non puo essere spostato.')
+    throw new UserFacingError('root-immovable')
   }
 
   const nextBinder = cloneBinder(binder)
   const nodeMap = getNodeMap(nextBinder)
   const node = nodeMap.get(nodeId)
   if (!node) {
-    throw new Error(`Nodo non trovato: ${nodeId}`)
+    throw new UserFacingError('node-not-found', {}, `node ${nodeId}`)
   }
 
   const targetParent = nodeMap.get(targetParentId)
@@ -90,7 +91,7 @@ export function moveBinderNode(
   const descendants = new Set<string>()
   collectDescendants(nodeMap, nodeId, descendants)
   if (descendants.has(targetParentId)) {
-    throw new Error('Impossibile spostare un nodo dentro un suo discendente.')
+    throw new UserFacingError('move-into-descendant')
   }
 
   const currentParentId = getParentId(nextBinder, nodeId)
@@ -110,13 +111,13 @@ export function deleteBinderNode(
   nodeId: string
 ): { binder: BinderDocument; deletedNodeIds: string[] } {
   if (nodeId === binder.rootId) {
-    throw new Error('Il nodo root non puo essere eliminato.')
+    throw new UserFacingError('root-undeletable')
   }
 
   const nextBinder = cloneBinder(binder)
   const nodeMap = getNodeMap(nextBinder)
   if (!nodeMap.has(nodeId)) {
-    throw new Error(`Nodo non trovato: ${nodeId}`)
+    throw new UserFacingError('node-not-found', {}, `node ${nodeId}`)
   }
 
   const deletedIds = new Set<string>()

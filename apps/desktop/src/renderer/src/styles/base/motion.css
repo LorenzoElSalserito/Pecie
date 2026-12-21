@@ -32,9 +32,9 @@
 }
 
 @keyframes fade-in-up {
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }
 
@@ -108,29 +108,6 @@
   }
 }
 
-@keyframes workspace-session-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(0.82);
-    opacity: 0.62;
-  }
-}
-
-@keyframes binder-node-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @keyframes placeholder-fade-cycle {
   0% {
     opacity: 0;
@@ -164,21 +141,6 @@
 @keyframes save-indicator-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes save-indicator-pulse {
-  0% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(0.84);
-    opacity: 0.62;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
   }
 }
 

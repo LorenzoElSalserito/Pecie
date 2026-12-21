@@ -7,3 +7,7 @@
   height: 44px;
   padding: 0;
 }
+
+.pecie-icon-button.pecie-btn--sm {
+  border-radius: var(--pecie-radius-sm);
+}

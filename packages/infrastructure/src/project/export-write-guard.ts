@@ -1,3 +1,5 @@
+import { UserFacingError } from '@pecie/schemas'
+
 const ALLOWED_FINAL_EXPORT_DIR = 'exports/out/'
 const ALLOWED_PREVIEW_DIR = 'cache/preview/export-step/'
 const ALLOWED_VISUAL_ASSET_DIR = 'exports/visual-assets/'
@@ -14,7 +16,11 @@ export function assertWriteTarget(relPath: string, kind: ExportWriteKind): void 
   const normalized = normalizeRelativePath(relPath)
 
   if (!normalized.startsWith(expected)) {
-    throw new Error(`[export-write-guard] ${kind} tentato fuori da ${expected}: ${relPath}`)
+    const detail = `[export-write-guard] ${kind} attempted outside ${expected}: ${relPath}`
+    // Only the final export goes where a person chose.
+    throw kind === 'final-export'
+      ? new UserFacingError('export-outside-folder', { folder: expected }, detail)
+      : new Error(detail)
   }
 }
 

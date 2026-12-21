@@ -11,11 +11,12 @@
     "resolveJsonModule": true,
     "baseUrl": ".",
     "paths": {
-      "@pecie/application": ["../../packages/application/src/index.ts"],
       "@pecie/domain": ["../../packages/domain/src/index.ts"],
       "@pecie/infrastructure": ["../../packages/infrastructure/src/index.ts"],
+      "@pecie/pack-contract": ["../../packages/pack-contract/src/index.ts"],
       "@pecie/schemas": ["../../packages/schemas/src/index.ts"],
       "@pecie/ui": ["../../packages/ui/src/index.ts"],
+      "@pecie/ui/*": ["../../packages/ui/*"],
       "@renderer/*": ["./src/renderer/src/*"]
     }
   },

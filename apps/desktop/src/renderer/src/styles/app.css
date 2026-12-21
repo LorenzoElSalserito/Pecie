@@ -37,9 +37,14 @@
 @import './surfaces/dialogs.css';
 @import './surfaces/support-appeal.css';
 @import './surfaces/guide.css';
+@import './surfaces/manual.css';
 @import './surfaces/font-picker.css';
 @import './surfaces/tutorial.css';
 @import './surfaces/views.css';
+@import './surfaces/scrivenings.css';
+@import './surfaces/global-search.css';
+@import './surfaces/expert-tools.css';
+@import './surfaces/reference.css';
+@import './surfaces/reference-content.css';
 @import './base/icon-sizing.css';
-@import './surfaces/theme-light.css';
 @import './base/a11y.css';

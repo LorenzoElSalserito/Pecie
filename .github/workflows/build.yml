@@ -44,7 +44,7 @@ jobs:
         include:
           - os: ubuntu-latest
             artifact_name: linux
-            setup_script: 'sudo apt-get update && sudo apt-get install --yes fakeroot alien rpm binutils'
+            setup_script: 'sudo apt-get update && sudo apt-get install --yes fakeroot alien rpm binutils xvfb bubblewrap && (sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true)'
             artifact_paths: |
               build/desktop/forge/make/**/*.deb
               build/desktop/forge/make/**/*.rpm

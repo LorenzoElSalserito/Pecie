@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
-import { Banner, Button, Chip, Icon, IconButton, Tooltip, type IconName } from '@pecie/ui'
+import { slugify } from '@pecie/domain'
+import type { TemplatePackSummary } from '@pecie/schemas'
+import { Banner, Button, Icon, IconButton, Tooltip, type IconName } from '@pecie/ui'
 
 import appIcon from '../asset/Icon.svg'
 import { SUPPORTED_LOCALES, localeLabel, t } from '../i18n'
@@ -10,14 +12,16 @@ import type { LauncherProps, TemplateId } from './types'
 import { templateIds } from './types'
 import {
   defaultComposer,
+  describeError,
   formatTemplateBestFor,
   formatTemplateDescription,
   formatTemplateLabel,
   formatTemplateOutcome,
   formatTemplateStructure,
   getGreeting,
-  slugify,
-  stringAccentColor
+  INSTALLED_PACKS_EVENT,
+  stringAccentColor,
+  structureText
 } from './utils'
 
 const templateIcons: Record<TemplateId, IconName> = {
@@ -35,6 +39,8 @@ const templateIcons: Record<TemplateId, IconName> = {
 export function Launcher({
   settings,
   quickResume,
+  recentProjects,
+  onForgetRecentProject,
   onOpenGuide,
   onOpenInfo,
   onOpenProjectLibrary,
@@ -48,6 +54,24 @@ export function Launcher({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [titleExampleIndex, setTitleExampleIndex] = useState(0)
+  const [packs, setPacks] = useState<TemplatePackSummary[]>([])
+
+  useEffect(() => {
+    let active = true
+    const load = (): void => {
+      // Pecie's own templates stay available when the packs cannot be read.
+      window.pecie.invokeSafe('templatePacks:list', {}).then(
+        (response) => active && setPacks(response.packs),
+        () => active && setPacks([])
+      )
+    }
+    load()
+    window.addEventListener(INSTALLED_PACKS_EVENT, load)
+    return () => {
+      active = false
+      window.removeEventListener(INSTALLED_PACKS_EVENT, load)
+    }
+  }, [])
 
   useEffect(() => {
     setDraft((currentDraft) => ({
@@ -57,9 +81,14 @@ export function Launcher({
     }))
   }, [settings.locale, settings.workspaceDirectory])
 
-  const hasRecent = settings.recentProjectPaths.length > 0
-  const lastProject = hasRecent ? settings.recentProjectPaths[0] : null
-  const lastProjectName = lastProject?.split('/').at(-1) ?? ''
+  const recentSummaries = settings.recentProjectPaths.map(
+    (projectPath) => recentProjects.find((entry) => entry.projectPath === projectPath) ?? { projectPath, available: true }
+  )
+  const lastRecent = recentSummaries[0]?.available ? recentSummaries[0] : null
+  const lastProject = lastRecent?.projectPath ?? null
+  const lastProjectName = lastRecent?.title ?? lastProject?.split('/').at(-1) ?? ''
+  const formatOpenedAt = (value: string): string =>
+    new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
   const greeting = getGreeting(locale)
   const quickResumeDetails = quickResume && quickResume.projectPath === lastProject ? quickResume : undefined
   const quickResumeDate = quickResumeDetails
@@ -68,6 +97,17 @@ export function Launcher({
         timeStyle: 'short'
       }).format(new Date(quickResumeDetails.lastEditedAt))
     : null
+  const packStructures = useMemo(
+    () =>
+      packs
+        .filter((pack) => pack.compatible && pack.signature !== 'invalid' && !pack.blockedByPolicy)
+        .flatMap((pack) => pack.structures.map((structure) => ({ pack, structure, ...structureText(structure, locale) }))),
+    [locale, packs]
+  )
+  // A structure whose pack was removed in the meantime is no longer chosen.
+  const selectedStructure = packStructures.find(
+    ({ pack, structure }) => pack.id === draft.packStructure?.packId && structure.id === draft.packStructure.structureId
+  )
   const selectedTemplateGuidance = useMemo(
     () => ({
       label: formatTemplateLabel(locale, draft.template),
@@ -149,9 +189,7 @@ export function Launcher({
             </div>
             <section className="context-card context-card--soft launcher-author-card">
               <div className="section-heading section-heading--compact launcher-author-card__header">
-                <div>
-                  <p className="eyebrow">{t(locale, 'authorProfileReady')}</p>
-                </div>
+                <h2>{t(locale, 'authorProfileReady')}</h2>
               </div>
               <dl className="meta-list">
                 <div>
@@ -183,7 +221,7 @@ export function Launcher({
             type="button"
           >
             <div className="quick-resume-banner__copy">
-              <span className="eyebrow">{t(locale, 'quickResume')}</span>
+              <span className="quick-resume-banner__label">{t(locale, 'quickResume')}</span>
               <strong>{lastProjectName}</strong>
               {quickResumeDetails ? (
                 <>
@@ -204,10 +242,7 @@ export function Launcher({
           <div className="launcher-composer__main">
             <section className="context-card context-card--soft">
               <div className="section-heading section-heading--compact">
-                <div>
-                  <p className="eyebrow">{t(locale, 'projectBasics')}</p>
-                  <h2>{t(locale, 'projectBasicsTitle')}</h2>
-                </div>
+                <h2>{t(locale, 'projectBasicsTitle')}</h2>
               </div>
               <div className="dialog-form">
                 <div className="field-grid field-grid--single">
@@ -255,9 +290,9 @@ export function Launcher({
                     {templateIds.map((templateId) => (
                       <button
                         key={templateId}
-                        aria-checked={draft.template === templateId}
-                        className={`template-card${draft.template === templateId ? ' template-card--selected' : ''}`}
-                        onClick={() => setDraft({ ...draft, template: templateId })}
+                        aria-checked={!selectedStructure && draft.template === templateId}
+                        className={`template-card${!selectedStructure && draft.template === templateId ? ' template-card--selected' : ''}`}
+                        onClick={() => setDraft({ ...draft, template: templateId, packStructure: undefined })}
                         role="radio"
                         type="button"
                       >
@@ -266,6 +301,25 @@ export function Launcher({
                         <small>{formatTemplateDescription(locale, templateId)}</small>
                       </button>
                     ))}
+                    {packStructures.map(({ pack, structure, name, description }) => {
+                      const selected = selectedStructure?.pack.id === pack.id && selectedStructure.structure.id === structure.id
+                      return (
+                        <button
+                          key={`${pack.id}/${structure.id}`}
+                          aria-checked={selected}
+                          className={`template-card${selected ? ' template-card--selected' : ''}`}
+                          data-structure-id={structure.id}
+                          onClick={() => setDraft({ ...draft, packStructure: { packId: pack.id, structureId: structure.id } })}
+                          role="radio"
+                          type="button"
+                        >
+                          <Icon className="template-card__icon" name={templateIcons[structure.documentKind]} />
+                          <strong>{name}</strong>
+                          {description ? <small>{description}</small> : null}
+                          <small className="template-card__source">{pack.title}</small>
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
 
@@ -294,12 +348,13 @@ export function Launcher({
                             projectName: draft.projectName.trim(),
                             title: draft.title.trim(),
                             language: draft.language,
-                            template: draft.template,
+                            template: selectedStructure?.structure.documentKind ?? draft.template,
+                            packStructure: selectedStructure ? draft.packStructure : undefined,
                             authorProfile: settings.authorProfile
                           })
                           onProjectCreated(project)
                         } catch (caughtError) {
-                          setError(caughtError instanceof Error ? caughtError.message : '')
+                          setError(describeError(locale, caughtError, 'projectCreateFailed'))
                         } finally {
                           setBusy(false)
                         }
@@ -327,10 +382,7 @@ export function Launcher({
       <aside className="launcher-side">
         <section className="context-card context-card--soft">
           <div className="section-heading section-heading--compact">
-            <div>
-              <p className="eyebrow">{t(locale, 'projectDestination')}</p>
-              <h2>{t(locale, 'projectDestinationTitle')}</h2>
-            </div>
+            <h2>{t(locale, 'projectDestinationTitle')}</h2>
           </div>
           <div className="dialog-form">
             <div className="field-grid field-grid--single">
@@ -376,54 +428,94 @@ export function Launcher({
 
         <section className="context-card context-card--soft template-guidance-card" aria-live="polite">
           <div className="section-heading section-heading--compact">
-            <div>
-              <p className="eyebrow">{t(locale, 'templateGuidanceEyebrow')}</p>
-              <h2>{selectedTemplateGuidance.label}</h2>
-            </div>
-            <Chip kind="status">{t(locale, 'template')}</Chip>
+            <h2>{selectedStructure?.name ?? selectedTemplateGuidance.label}</h2>
           </div>
-          <dl className="meta-list">
-            <div>
-              <dt>{t(locale, 'templateGuidanceBestFor')}</dt>
-              <dd>{selectedTemplateGuidance.bestFor}</dd>
-            </div>
-            <div>
-              <dt>{t(locale, 'templateGuidanceStructure')}</dt>
-              <dd>{selectedTemplateGuidance.structure}</dd>
-            </div>
-            <div>
-              <dt>{t(locale, 'templateGuidanceOutcome')}</dt>
-              <dd>{selectedTemplateGuidance.outcome}</dd>
-            </div>
-          </dl>
+          {selectedStructure ? (
+            <dl className="meta-list">
+              {selectedStructure.description ? (
+                <div>
+                  <dt>{t(locale, 'templateGuidanceDescription')}</dt>
+                  <dd>{selectedStructure.description}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>{t(locale, 'templateGuidanceKind')}</dt>
+                <dd>{formatTemplateLabel(locale, selectedStructure.structure.documentKind)}</dd>
+              </div>
+              <div>
+                <dt>{t(locale, 'templateGuidancePack')}</dt>
+                <dd>{selectedStructure.pack.title}</dd>
+                <dd>{t(locale, 'templatePacksPublisher', { publisher: selectedStructure.pack.publisher })}</dd>
+                <dd>{t(locale, `templatePackSignature_${selectedStructure.pack.signature}`)}</dd>
+              </div>
+            </dl>
+          ) : (
+            <dl className="meta-list">
+              <div>
+                <dt>{t(locale, 'templateGuidanceBestFor')}</dt>
+                <dd>{selectedTemplateGuidance.bestFor}</dd>
+              </div>
+              <div>
+                <dt>{t(locale, 'templateGuidanceStructure')}</dt>
+                <dd>{selectedTemplateGuidance.structure}</dd>
+              </div>
+              <div>
+                <dt>{t(locale, 'templateGuidanceOutcome')}</dt>
+                <dd>{selectedTemplateGuidance.outcome}</dd>
+              </div>
+            </dl>
+          )}
         </section>
 
         <section className="context-card context-card--soft">
           <div className="section-heading section-heading--compact">
-            <div>
-              <p className="eyebrow">{t(locale, 'recentProjects')}</p>
-            </div>
+            <h2>{t(locale, 'recentProjects')}</h2>
           </div>
-          {settings.recentProjectPaths.length > 0 ? (
-            <div className="recent-list">
-              {settings.recentProjectPaths.map((recentProjectPath) => (
-                <button
-                  key={recentProjectPath}
-                  className="recent-list__item"
-                  onClick={() => void onOpenRecentProject(recentProjectPath)}
-                  style={{ '--recent-accent': stringAccentColor(recentProjectPath.split('/').at(-1) ?? recentProjectPath) } as CSSProperties}
-                  type="button"
-                >
-                  <div className="recent-list__identity">
-                    <Icon className="recent-list__icon" name="folder2-open" />
-                    <div>
-                      <strong>{recentProjectPath.split('/').at(-1)}</strong>
-                      <span>{recentProjectPath}</span>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
+          {recentSummaries.length > 0 ? (
+            <ul className="recent-list">
+              {recentSummaries.map((recent, index) => {
+                const folderName = recent.projectPath.split('/').at(-1) ?? recent.projectPath
+                const name = recent.title ?? folderName
+                return (
+                  <li
+                    className={`recent-list__item${recent.available ? '' : ' recent-list__item--unavailable'}`}
+                    key={recent.projectPath}
+                    style={{ '--recent-accent': stringAccentColor(folderName) } as CSSProperties}
+                  >
+                    <button
+                      aria-describedby={recent.available ? undefined : `recent-unavailable-${index}`}
+                      className="recent-list__open"
+                      disabled={!recent.available}
+                      onClick={() => void onOpenRecentProject(recent.projectPath)}
+                      type="button"
+                    >
+                      <Icon className="recent-list__icon" name="folder2-open" />
+                      <span className="recent-list__copy">
+                        <strong>{name}</strong>
+                        <span>{recent.projectPath}</span>
+                        {recent.available ? (
+                          recent.lastOpenedAt ? (
+                            <span>{t(locale, 'recentLastOpened', { date: formatOpenedAt(recent.lastOpenedAt) })}</span>
+                          ) : null
+                        ) : (
+                          <span className="recent-list__status" id={`recent-unavailable-${index}`}>
+                            {t(locale, 'recentUnavailable')}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    <IconButton
+                      className="recent-list__forget"
+                      aria-label={t(locale, 'recentForget', { project: name })}
+                      onClick={() => void onForgetRecentProject(recent.projectPath)}
+                      size="sm"
+                    >
+                      <Icon name="x-lg" />
+                    </IconButton>
+                  </li>
+                )
+              })}
+            </ul>
           ) : (
             <p>{t(locale, 'noRecentProjects')}</p>
           )}

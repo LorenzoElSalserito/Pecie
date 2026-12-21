@@ -1,5 +1,6 @@
+import { UserFacingError } from '@pecie/schemas'
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -26,10 +27,14 @@ import {
   validateProjectMetadata
 } from '@pecie/schemas'
 import {
-  defaultExportProfileAssets,
-  getDefaultExportProfiles,
-  projectTemplates,
+  fontIdsUsedIn,
+  stripTextMarks,
+  parseFrontmatter,
   replaceVisualBlocksWithImages,
+  stripFrontmatter,
+  visualBlockText,
+  wikiLinksToText,
+  type VisualBlockText,
   type ProjectTemplateId
 } from '@pecie/domain'
 import { ProjectFileSystem } from '../fs/project-file-system'
@@ -37,17 +42,23 @@ import {
   buildPandocArgs,
   exportFormats,
   readCitationProfile,
+  referenceDocument,
   toExportProfileFilename
 } from './export-arg-builder'
+import { EXPORT_PROFILES_DIRECTORY, ensureDefaultExportProfiles } from './default-export-profiles'
+import { templateMetadata } from './export-template-metadata'
+import { preparePageLayout, readPageLayoutManifest } from '../export/page-layout/prepare-page-layout'
+import { prepareTextStyles } from '../export/text-styles/prepare-text-styles'
 import { assertWriteTarget, normalizeRelativePath } from './export-write-guard'
 import { normalizeProjectMetadata } from './project-authorship'
 import { renderPreviewArtifact, type PreviewPipeline } from '../preview/preview-engine'
 import { ExportRuntimeResolver } from '../export/export-runtime-resolver'
+import { fontWidthRules } from '../export/font-widths'
+import { buildExportFontFaces, fontClassRules, fontsForExport, resolveFontAssetsDir } from '../export/export-fonts'
 import { pruneProjectCacheEntries } from '../cache/cache-retention'
 
 const execFileAsync = promisify(execFile)
 
-const EXPORT_PROFILES_DIRECTORY = 'exports/profiles'
 const CURRENT_EXPORT_PROFILE_VERSION = 1
 const EXPORT_PREVIEW_CACHE_LIMIT = 8
 
@@ -77,6 +88,9 @@ type PreparedExportContext = {
   format: ExportFormat
   markdownBody: string
   exportPayload: string
+  /** What the pages of a pack can print. */
+  authors: ReturnType<typeof normalizeProjectMetadata>['authors']
+  documentTitles: string[]
 }
 
 type VisualExportAsset = {
@@ -92,11 +106,16 @@ type ExecFileResult = {
 
 type ExecFileRunner = (file: string, args: string[]) => Promise<ExecFileResult>
 
+const templateError = (file = '', line = '', detail = ''): string =>
+  new UserFacingError('export-template-error', { file, line, detail }).message
+
 export class ExportService {
   public constructor(
     private readonly fileSystem = new ProjectFileSystem(),
     private readonly execRunner: ExecFileRunner = execFileAsync,
-    private readonly runtimeResolver: ExportRuntimeResolver = new ExportRuntimeResolver()
+    private readonly runtimeResolver: ExportRuntimeResolver = new ExportRuntimeResolver(),
+    /** Where the bundled typefaces may live: the packaged resources first, then the sources. */
+    private readonly fontAssetsDirs: readonly string[] = []
   ) {}
 
   public async getRuntimeCapabilities(): Promise<{
@@ -148,12 +167,12 @@ export class ExportService {
       const outputRelativePath = this.resolveFinalExportRelativePath(request.projectPath, request.outputPath)
       const outputAbsolutePath = this.fileSystem.resolveProjectPath(request.projectPath, outputRelativePath)
 
-      if (format === 'txt') {
+      if (format === 'txt' && !profile.template) {
         await this.fileSystem.writeText(request.projectPath, outputRelativePath, this.toPlainText(project.title, markdownBody))
         return {
           success: true,
           outputPath: outputAbsolutePath,
-          log: [`Export ${format.toUpperCase()} completato.`, `Profilo: ${profile.label}`, `Output: ${outputAbsolutePath}`]
+          log: []
         }
       }
 
@@ -165,13 +184,14 @@ export class ExportService {
         inputPath,
         outputAbsolutePath,
         profile,
-        request.citationProfileId
+        request.citationProfileId,
+        context
       )
 
       return {
         success: true,
         outputPath: outputAbsolutePath,
-        log: [`Export ${format.toUpperCase()} completato.`, `Profilo: ${profile.label}`, `Output: ${outputAbsolutePath}`]
+        log: []
       }
     } catch (error: unknown) {
       const message = this.formatExportError(error)
@@ -303,7 +323,7 @@ export class ExportService {
   private async resolveExportProfile(projectPath: string, profileId: string): Promise<ExportProfile> {
     const normalizedId = profileId.trim()
     if (!normalizedId) {
-      throw new Error('Campo "profileId" non valido per export.')
+      throw new UserFacingError('export-profile-invalid', { profile: '' }, 'profileId')
     }
 
     const sourcePath = `${EXPORT_PROFILES_DIRECTORY}/${toExportProfileFilename(normalizedId)}`
@@ -322,14 +342,14 @@ export class ExportService {
     let currentValue = value
     let version = typeof currentValue.schemaVersion === 'number' ? currentValue.schemaVersion : Number.NaN
     if (!Number.isFinite(version)) {
-      throw new Error(`Profilo export non valido in ${sourcePath}: campo "schemaVersion" mancante.`)
+      throw new UserFacingError('export-profile-invalid', { profile: sourcePath }, 'schemaVersion missing')
     }
 
     while (version !== CURRENT_EXPORT_PROFILE_VERSION) {
       const migrationKey = `${version}->${version + 1}`
       const migrate = exportProfileMigrations[migrationKey]
       if (!migrate) {
-        throw new Error(`Profilo export non supportato in ${sourcePath}: migration ${migrationKey} assente.`)
+        throw new UserFacingError('export-profile-invalid', { profile: sourcePath }, `no migration ${migrationKey}`)
       }
 
       currentValue = migrate(currentValue)
@@ -342,29 +362,42 @@ export class ExportService {
   private async validateProfileAssets(projectPath: string, profile: ExportProfile, citationProfileOverride?: string): Promise<void> {
     const formatConfig = exportFormats[profile.format]
     if (!formatConfig) {
-      throw new Error(`Profilo export "${profile.id}": campo "format" non supportato (${profile.format}).`)
+      throw new UserFacingError('export-profile-invalid', { profile: profile.id }, `format ${profile.format}`)
     }
 
     if (profile.engine && !formatConfig.engines.some((engine) => engine === profile.engine)) {
-      throw new Error(`Profilo export "${profile.id}": campo "engine" non valido per ${profile.format}.`)
+      throw new UserFacingError('export-profile-invalid', { profile: profile.id }, `engine for ${profile.format}`)
     }
 
     if (profile.template) {
       await this.fileSystem.readText(projectPath, profile.template).catch(() => {
-        throw new Error(`Profilo export "${profile.id}": template non trovato (${profile.template}).`)
+        throw new UserFacingError('export-profile-invalid', { profile: profile.id }, `template ${profile.template}`)
       })
     }
 
-    if (profile.theme) {
+    const reference = referenceDocument(profile)
+    if (reference) {
+      // DOCX and ODT files are ZIP archives; Pandoc fails with an internal error on anything else.
+      const bytes = await this.fileSystem.readBuffer(projectPath, reference).catch(() => undefined)
+      if (bytes?.subarray(0, 4).toString('latin1') !== 'PK\x03\x04') {
+        throw new UserFacingError('export-profile-invalid', { profile: profile.id }, `theme ${reference}`)
+      }
+    } else if (profile.theme) {
       if (path.extname(profile.theme).toLowerCase() === '.json') {
         await this.fileSystem.readJson<Record<string, unknown>>(projectPath, profile.theme).catch(() => {
-          throw new Error(`Profilo export "${profile.id}": theme JSON non valido (${profile.theme}).`)
+          throw new UserFacingError('export-profile-invalid', { profile: profile.id }, `theme JSON ${profile.theme}`)
         })
       } else {
         await this.fileSystem.readText(projectPath, profile.theme).catch(() => {
-          throw new Error(`Profilo export "${profile.id}": theme non trovato (${profile.theme}).`)
+          throw new UserFacingError('export-profile-invalid', { profile: profile.id }, `theme ${profile.theme}`)
         })
       }
+    }
+
+    if (profile.pageLayout) {
+      await readPageLayoutManifest(this.fileSystem, projectPath, profile.pageLayout).catch(() => {
+        throw new UserFacingError('export-profile-invalid', { profile: profile.id }, `pageLayout ${profile.pageLayout}`)
+      })
     }
 
     const citationProfileId = citationProfileOverride?.trim() || profile.citationProfile?.trim()
@@ -387,8 +420,21 @@ export class ExportService {
     inputPath: string,
     outputPath: string,
     profile: ExportProfile,
-    citationProfileOverride?: string
+    citationProfileOverride?: string,
+    context?: Pick<PreparedExportContext, 'project' | 'authors' | 'documentTitles'>
   ): Promise<void> {
+    const pageLayout =
+      profile.pageLayout && context
+        ? await preparePageLayout({
+            fileSystem: this.fileSystem,
+            projectPath,
+            manifestPath: profile.pageLayout,
+            profile,
+            ...context,
+            date: new Date(),
+            directory: path.dirname(inputPath)
+          })
+        : undefined
     const pandocBinary = await this.runtimeResolver.resolveBinary({
       capabilityId: 'pandoc',
       allowSystemFallback: false
@@ -399,6 +445,16 @@ export class ExportService {
           allowSystemFallback: profile.engine !== 'weasyprint'
         })
       : null
+    const textStyles = await prepareTextStyles({
+      fileSystem: this.fileSystem,
+      projectPath,
+      profile,
+      markdown: await readFile(inputPath, 'utf8'),
+      directory: path.dirname(inputPath),
+      writeDefaultReference: async (format, file) => {
+        await this.execRunner(pandocBinary.executablePath, ['-o', file, '--print-default-data-file', `reference.${format}`])
+      }
+    })
 
     await this.execRunner(
       pandocBinary.executablePath,
@@ -409,13 +465,59 @@ export class ExportService {
         outputPath,
         profile,
         citationProfileOverride,
-        pdfEngineExecutablePath: pdfEngineBinary?.executablePath
+        pdfEngineExecutablePath: pdfEngineBinary?.executablePath,
+        ...(profile.engine === 'weasyprint'
+          ? await this.writeExportFontCss(projectPath, inputPath, profile, textStyles.cssPath, pageLayout)
+          : {}),
+        pageLayout,
+        textStyles
       })
     )
   }
 
+  /**
+   * Declares the bundled typefaces the PDF needs, so they are embedded instead of looked up on the
+   * system: those the theme names and those given to parts of the text (`{.font-id}`). A second
+   * stylesheet gives the variable ones the widths of the weight they are printed in.
+   */
+  private async writeExportFontCss(
+    projectPath: string,
+    inputPath: string,
+    profile: ExportProfile,
+    textStylesCssPath: string | undefined,
+    pageLayout: { cssPath: string; templatePath: string } | undefined
+  ): Promise<{ fontCssPath?: string; fontWidthsCssPath: string }> {
+    const themeCss = profile.theme?.endsWith('.css')
+      ? await readFile(this.fileSystem.resolveProjectPath(projectPath, profile.theme), 'utf8').catch(() => '')
+      : ''
+    const read = (file: string | undefined): Promise<string> | string => (file ? readFile(file, 'utf8') : '')
+    const [textStylesCss, pageLayoutCss] = await Promise.all([read(textStylesCssPath), read(pageLayout?.cssPath)])
+    const templatePath =
+      pageLayout?.templatePath ?? (profile.template ? this.fileSystem.resolveProjectPath(projectPath, profile.template) : undefined)
+    const template = templatePath ? await readFile(templatePath, 'utf8').catch(() => '') : ''
+    // As they come one after the other in the page: what the template holds, then the files Pandoc is given.
+    const stylesheets = [
+      ...[...template.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => (match[1] ?? '').replace(/\$[^$\n{};]*\$/g, ' ')),
+      textStylesCss,
+      themeCss,
+      pageLayoutCss
+    ]
+    const markdown = await readFile(inputPath, 'utf8').catch(() => '')
+    const fontAssetsDir = await resolveFontAssetsDir(this.fontAssetsDirs)
+    const faces =
+      fontAssetsDir && (await buildExportFontFaces(fontAssetsDir, fontsForExport(stylesheets.join('\n'), fontIdsUsedIn(markdown))))
+    const fontWidthsCssPath = path.join(path.dirname(inputPath), 'pecie-font-widths.css')
+    await writeFile(fontWidthsCssPath, fontWidthRules(stylesheets), 'utf8')
+    if (!faces) {
+      return { fontWidthsCssPath }
+    }
+    const fontCssPath = path.join(path.dirname(inputPath), 'pecie-fonts.css')
+    await writeFile(fontCssPath, `${faces}${fontClassRules(fontIdsUsedIn(markdown))}`, 'utf8')
+    return { fontCssPath, fontWidthsCssPath }
+  }
+
   private formatExportError(error: unknown): string {
-    const fallback = 'Export non riuscito. Verifica che Pandoc sia installato.'
+    const fallback = new UserFacingError('export-failed').message
     if (!(error instanceof Error)) {
       return fallback
     }
@@ -440,13 +542,13 @@ export class ExportService {
     const fileLineMatch = combined.match(fileLinePattern)
     if (fileLineMatch) {
       const [, sourcePath, lineNumber, detail] = fileLineMatch
-      return `Errore template in ${sourcePath}, riga ${lineNumber}: ${this.sanitizePandocDetail(detail || combined)}`
+      return templateError(sourcePath, lineNumber, this.sanitizePandocDetail(detail || combined))
     }
 
     const latexPathMatch = combined.match(/([A-Za-z0-9_./\\-]+\.(?:tex|ltx|cls|sty))/i)
     const latexLineMatch = combined.match(/\bl\.(\d+)\b/)
     if (latexPathMatch && latexLineMatch) {
-      return `Errore template in ${latexPathMatch[1]}, riga ${latexLineMatch[1]}: ${this.sanitizePandocDetail(combined)}`
+      return templateError(latexPathMatch[1], latexLineMatch[1], this.sanitizePandocDetail(combined))
     }
 
     return null
@@ -483,7 +585,7 @@ export class ExportService {
       }
 
       const raw = await this.fileSystem.readText(request.projectPath, node.path)
-      const frontmatter = this.parseFrontmatter(raw)
+      const frontmatter = parseFrontmatter(raw)
       if (!this.shouldIncludeDocument(frontmatter, profile)) {
         continue
       }
@@ -492,7 +594,7 @@ export class ExportService {
       const sectionContributions = this.parseSectionContributions(frontmatter)
       exportedDocuments.push({
         node,
-        markdown: this.stripFrontmatter(raw),
+        markdown: stripFrontmatter(raw),
         frontmatter,
         documentId: node.documentId ?? node.id,
         title: typeof frontmatter.title === 'string' ? frontmatter.title : node.title,
@@ -508,7 +610,7 @@ export class ExportService {
     }
 
     if (exportedDocuments.length === 0) {
-      throw new Error('Nessun documento esportabile selezionato per il profilo scelto.')
+      throw new UserFacingError('export-no-documents')
     }
 
     const relevantAuthorIds = Array.from(
@@ -532,6 +634,7 @@ export class ExportService {
       title: project.title,
       lang: project.defaultLanguage,
       author: relevantAuthors.map((author) => author.name),
+      ...templateMetadata(project, profile, new Date()),
       'pecie-export-profile-id': profile.id,
       'pecie-primary-author-id': project.primaryAuthorId ?? '',
       'pecie-primary-author-name':
@@ -587,10 +690,12 @@ export class ExportService {
     const markdownBody = exportedDocuments
       .map((document) => {
         const visualReadyMarkdown = this.materializeVisualBlocksForExport(
-          document.markdown,
+          // Links between pages only mean something in Markdown; elsewhere the reader sees their text.
+          format === 'md' ? document.markdown : wikiLinksToText(document.markdown),
           request.projectPath,
           document.node.path ?? document.documentId,
-          visualAssets
+          visualAssets,
+          visualBlockText(manifest.language)
         )
 
         if (format === 'md' || format === 'txt' || !document.node.path) {
@@ -613,6 +718,8 @@ export class ExportService {
       profile,
       format,
       markdownBody,
+      authors: relevantAuthors,
+      documentTitles: exportedDocuments.map((document) => document.title),
       exportPayload: `${this.toYamlFrontmatter(metadata)}\n${markdownBody}`
     }
   }
@@ -644,6 +751,9 @@ export class ExportService {
       case 'md':
         return this.renderExactTextPreview(input)
       case 'txt':
+        if (input.profile.template) {
+          return this.renderExactTextPreview(input)
+        }
         return this.toPlainText(input.projectTitle, input.markdownBody)
       case 'jats':
       case 'tei':
@@ -675,10 +785,15 @@ export class ExportService {
     cacheKey: string
   }): Promise<string> {
     const extension = input.profile.format === 'md' ? 'md' : input.profile.format
-    const previewFilePath = `cache/preview/export-step/${input.cacheKey}/preview.${extension}`
+    // The name changes when the same text gives another file, so what an older version left there is not shown.
+    const previewFilePath = `cache/preview/export-step/${input.cacheKey}/document.${extension}`
     assertWriteTarget(previewFilePath, 'export-preview')
 
     try {
+      if (input.profile.template) {
+        // The cache key does not cover the template or the project fields it prints.
+        await this.fileSystem.deleteEntry(input.projectPath, previewFilePath)
+      }
       return await this.fileSystem.readText(input.projectPath, previewFilePath)
     } catch {
       const tempDir = await mkdtemp(path.join(tmpdir(), 'pecie-export-preview-text-'))
@@ -707,7 +822,7 @@ export class ExportService {
   }
 
   private toContinuousReaderText(markdownBody: string): string {
-    return markdownBody
+    return stripTextMarks(markdownBody)
       .replace(/^#{1,6}\s+/gm, '')
       .replace(/^\s*[-*+]\s+/gm, '• ')
       .replace(/^\s*\d+\.\s+/gm, '• ')
@@ -723,32 +838,7 @@ export class ExportService {
 
   private async ensureDefaultExportProfiles(projectPath: string): Promise<void> {
     const project = validateProjectMetadata(await this.fileSystem.readJson(projectPath, 'project.json'))
-    const templateId = project.documentKind as ProjectTemplateId
-
-    if (!(templateId in projectTemplates)) {
-      return
-    }
-
-    for (const profile of getDefaultExportProfiles(templateId)) {
-      const profilePath = `${EXPORT_PROFILES_DIRECTORY}/${profile.id}.json`
-      const exists = await this.fileSystem
-        .readJson(projectPath, profilePath)
-        .then(() => true)
-        .catch(() => false)
-      if (!exists) {
-        await this.fileSystem.writeJson(projectPath, profilePath, profile)
-      }
-    }
-
-    for (const [assetPath, content] of Object.entries(defaultExportProfileAssets)) {
-      const exists = await this.fileSystem
-        .readText(projectPath, assetPath)
-        .then(() => true)
-        .catch(() => false)
-      if (!exists) {
-        await this.fileSystem.writeText(projectPath, assetPath, content)
-      }
-    }
+    await ensureDefaultExportProfiles(this.fileSystem, projectPath, project.documentKind as ProjectTemplateId)
   }
 
   private resolveFinalExportRelativePath(projectPath: string, outputPath: string): string {
@@ -820,58 +910,6 @@ export class ExportService {
     }
 
     return true
-  }
-
-  private stripFrontmatter(rawDocument: string): string {
-    if (!rawDocument.startsWith('---')) {
-      return rawDocument
-    }
-
-    const parts = rawDocument.split('---')
-    if (parts.length < 3) {
-      return rawDocument
-    }
-
-    return parts.slice(2).join('---').trimStart()
-  }
-
-  private parseFrontmatter(rawDocument: string): Record<string, string | boolean | string[]> {
-    if (!rawDocument.startsWith('---')) {
-      return {}
-    }
-
-    const parts = rawDocument.split('---')
-    if (parts.length < 3) {
-      return {}
-    }
-
-    const frontmatter: Record<string, string | boolean | string[]> = {}
-    for (const line of parts[1]
-      .trim()
-      .split('\n')
-      .map((entry) => entry.trim())
-      .filter(Boolean)) {
-      const separatorIndex = line.indexOf(':')
-      if (separatorIndex === -1) {
-        continue
-      }
-
-      const key = line.slice(0, separatorIndex).trim()
-      const rawValue = line.slice(separatorIndex + 1).trim()
-      if (rawValue === 'true' || rawValue === 'false') {
-        frontmatter[key] = rawValue === 'true'
-      } else if (rawValue.startsWith('[') && rawValue.endsWith(']')) {
-        frontmatter[key] = rawValue
-          .slice(1, -1)
-          .split(',')
-          .map((item) => item.trim())
-          .filter(Boolean)
-      } else {
-        frontmatter[key] = rawValue
-      }
-    }
-
-    return frontmatter
   }
 
   private parseBlockContributions(
@@ -997,11 +1035,13 @@ export class ExportService {
       return String(value)
     }
 
-    return `"${String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+    // Pandoc reads metadata as Markdown, while names and titles are plain text: `<b>` or `*x*` must print as typed.
+    const literal = String(value).replace(/[\\`*_{}[\]<>#$^~|@&]/g, '\\$&')
+    return `"${literal.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
   }
 
   private toPlainText(projectTitle: string, markdownBody: string): string {
-    const cleanedBody = markdownBody
+    const cleanedBody = stripTextMarks(markdownBody)
       .split('\n')
       .map((line) => this.normalizeMarkdownLine(line))
       .join('\n')
@@ -1066,7 +1106,8 @@ export class ExportService {
     markdownBody: string,
     projectPath: string,
     documentRelativePath: string,
-    assets: VisualExportAsset[]
+    assets: VisualExportAsset[],
+    text: VisualBlockText
   ): string {
     const slugBase = path
       .posix
@@ -1085,7 +1126,7 @@ export class ExportService {
       })
 
       return absolutePath
-    })
+    }, text)
   }
 
 }

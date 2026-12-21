@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { Button, Icon, Select } from '@pecie/ui'
 
@@ -6,8 +6,20 @@ import type { CitationLibraryDiagnostic, ListCitationProfilesResponse } from '@p
 
 import { localeLabel, t } from '../i18n'
 import { donationUrl } from '../support-links'
+import { PageDetails } from './PageDetails'
 import type { ContextPanelProps, TemplateId } from './types'
-import { formatFileSize, formatNodeType, formatPercentage, formatSessionDuration, formatTemplateLabel, getWordCount, stringAccentColor } from './utils'
+import {
+  extractDocumentOutline,
+  formatFileSize,
+  formatNodeType,
+  formatPercentage,
+  formatSessionDuration,
+  citationProfileLabel,
+  formatTemplateLabel,
+  getWordCount,
+  REVEAL_EDITOR_LINE_EVENT,
+  stringAccentColor
+} from './utils'
 
 function CollapsibleSection({
   title,
@@ -34,12 +46,19 @@ function CollapsibleSection({
     return () => resizeObserver.disconnect()
   }, [children])
 
+  // A closed section keeps its height animation but takes its controls out of the tab order.
+  useEffect(() => {
+    bodyRef.current?.toggleAttribute('inert', !open)
+  }, [open])
+
   return (
     <section className="context-section">
-      <button className="context-section__toggle" onClick={() => setOpen((v) => !v)} type="button" aria-expanded={open}>
-        <h3>{title}</h3>
-        <Icon name={open ? 'chevron-up' : 'chevron-down'} />
-      </button>
+      <h3 className="context-section__heading">
+        <button className="context-section__toggle" onClick={() => setOpen((v) => !v)} type="button" aria-expanded={open}>
+          <span>{title}</span>
+          <Icon name={open ? 'chevron-up' : 'chevron-down'} />
+        </button>
+      </h3>
       <div
         ref={bodyRef}
         className={`context-section__body${open ? '' : ' context-section__body--collapsed'}`}
@@ -48,6 +67,33 @@ function CollapsibleSection({
         {children}
       </div>
     </section>
+  )
+}
+
+function DiagnosticRow({
+  label,
+  message,
+  sourcePath,
+  openLabel,
+  onOpenSource
+}: {
+  label: ReactNode
+  message: string
+  sourcePath: string
+  openLabel: string
+  onOpenSource: () => void
+}) {
+  return (
+    <div className="attachment-row">
+      <div>
+        <strong>{label}</strong>
+        <span>{message}</span>
+        <span>{sourcePath}</span>
+      </div>
+      <Button onClick={onOpenSource} size="sm" type="button" variant="ghost">
+        {openLabel}
+      </Button>
+    </div>
   )
 }
 
@@ -72,9 +118,17 @@ export function ContextPanel({
   onOpenAttachmentsDirectory,
   onOpenAttachment,
   onOpenPreviousVersionDiff,
+  backlinks,
+  pageDetails,
+  onUpdatePageDetails,
+  onOpenBacklinkPage,
+  onOpenResearchNote,
   collapsed,
   onToggleCollapsed
 }: ContextPanelProps): React.JSX.Element {
+  const openCitationSource = (sourcePath: string): void => {
+    void window.pecie.invokeSafe('path:openInFileManager', { path: `${project.projectPath}/${sourcePath}` })
+  }
   const contributorMap = useMemo(() => new Map((project.project.authors ?? []).map((author) => [author.id, author])), [project.project.authors])
   const authorshipStats = [...(project.project.authorshipStats ?? [])]
     .map((stat) => ({ ...stat, author: contributorMap.get(stat.authorId) }))
@@ -82,6 +136,8 @@ export function ContextPanel({
     .sort((left, right) => right.wordCount - left.wordCount)
 
   const totalWords = getWordCount(draftBody)
+  const outline = useMemo(() => extractDocumentOutline(draftBody), [draftBody])
+  const outlineBaseLevel = outline.reduce((lowest, heading) => Math.min(lowest, heading.level), 6)
   const docCount = project.binder.nodes.filter((node) => node.type === 'document').length
   const supportCount = writingHubNodes.length + attachments.length
   const [sessionStartMs] = useState(() => Date.now())
@@ -175,12 +231,9 @@ export function ContextPanel({
   }, [citationDiagnosticsReloadToken, project.project.defaultCitationProfileId, project.projectPath])
 
   return (
-    <aside aria-label={t(locale, 'projectStatus')} aria-labelledby="context-panel-title" className={`workspace-context${collapsed ? ' workspace-context--collapsed' : ''}`}>
+    <aside aria-label={t(locale, 'projectStatus')} className={`workspace-context${collapsed ? ' workspace-context--collapsed' : ''}`}>
       <div className="panel-chrome">
-        <div>
-          <p className="eyebrow">{t(locale, 'projectStatus')}</p>
-          {!collapsed ? <h2 id="context-panel-title">{t(locale, 'projectStatus')}</h2> : null}
-        </div>
+        {!collapsed ? <h2>{t(locale, 'projectStatus')}</h2> : null}
         <button aria-label={collapsed ? t(locale, 'expandSidebar') : t(locale, 'collapseSidebar')} className="panel-toggle" onClick={onToggleCollapsed} type="button">
           <Icon name={collapsed ? 'chevron-double-left' : 'chevron-double-right'} />
         </button>
@@ -188,49 +241,36 @@ export function ContextPanel({
 
       {collapsed ? null : (
         <>
-          <div className="context-session-card">
-            <span className="context-session-card__title">
+          <section aria-label={t(locale, 'sessionActiveTitle')} className="context-overview">
+            <h3 className="context-overview__title">
               <Icon name="clock" />
               {t(locale, 'sessionActiveTitle')}
-            </span>
-            <div className="context-session-card__stats">
+            </h3>
+            <p className="context-overview__session">
               <span>{sessionDuration || '0m'}</span>
-              <span className="editor-statusbar__divider" aria-hidden="true"></span>
               <span className={totalWords - sessionStartWords >= 0 ? 'editor-footer__session--positive' : 'editor-footer__session--negative'}>
                 {totalWords - sessionStartWords >= 0 ? '+' : ''}{totalWords - sessionStartWords} {t(locale, 'wordCount').toLowerCase()}
               </span>
-              <span className="editor-statusbar__divider" aria-hidden="true"></span>
               <span>{t(locale, 'sessionTouchedDocuments', { count: String(touchedDocumentIds.length) })}</span>
-            </div>
-          </div>
-
-          <section className="context-pulse-board">
-            <div className="context-hero-metric">
-              <span className="context-hero-metric__number">{totalWords.toLocaleString()}</span>
-              <span className="context-hero-metric__label">{t(locale, 'wordCount').toLowerCase()}</span>
-            </div>
-
-            <div className="context-metric-row context-metric-row--rich">
-              <div className="context-metric-pill">
-                <strong>{docCount}</strong>
-                <span>{t(locale, 'documents')}</span>
+            </p>
+            <dl className="context-stats">
+              <div>
+                <dt>{t(locale, 'wordCount')}</dt>
+                <dd>{totalWords.toLocaleString()}</dd>
               </div>
-              <div className="context-metric-pill">
-                <strong>{project.project.authors?.length ?? 1}</strong>
-                <span>{t(locale, 'contributors')}</span>
+              <div>
+                <dt>{t(locale, 'documents')}</dt>
+                <dd>{docCount}</dd>
               </div>
-              <div className="context-metric-pill">
-                <strong>{supportCount}</strong>
-                <span>{t(locale, 'supportItems')}</span>
+              <div>
+                <dt>{t(locale, 'contributors')}</dt>
+                <dd>{project.project.authors?.length ?? 1}</dd>
               </div>
-            </div>
-
-            <div className="context-status-strip">
-              <span className="status-pill">{formatTemplateLabel(locale, project.project.documentKind as TemplateId)}</span>
-              <span className="status-pill">{localeLabel(manifest.language as typeof locale)}</span>
-              <span className="status-pill">{manifest.defaultExportProfile}</span>
-              <span className="status-pill">{project.project.defaultCitationProfileId || 'default'}</span>
-            </div>
+              <div>
+                <dt>{t(locale, 'supportItems')}</dt>
+                <dd>{supportCount}</dd>
+              </div>
+            </dl>
 
             {pageMarkersSummary ? (
               <div className="context-page-markers-meta" aria-live="polite">
@@ -241,11 +281,8 @@ export function ContextPanel({
             ) : null}
 
             {authorshipStats.length > 0 ? (
-              <div className="context-card context-card--flush">
-                <div className="context-card__heading">
-                  <h3>{t(locale, 'authorContribution')}</h3>
-                  <span className="count-chip">{authorshipStats.length}</span>
-                </div>
+              <div className="context-contribution">
+                <h3 className="context-overview__title">{t(locale, 'authorContribution')}</h3>
                 <div className="contribution-bar" aria-label={t(locale, 'authorContribution')}>
                   {authorshipStats.map((entry) => (
                     <div
@@ -268,6 +305,64 @@ export function ContextPanel({
               </div>
             ) : null}
           </section>
+
+          {selectedNode?.type === 'document' ? (
+            <CollapsibleSection title={t(locale, 'documentOutline')}>
+              {outline.length > 0 ? (
+                <nav aria-label={t(locale, 'documentOutline')}>
+                  <ol className="document-outline">
+                    {outline.map((heading) => (
+                      <li key={`${heading.line}-${heading.text}`} style={{ '--outline-depth': heading.level - outlineBaseLevel } as React.CSSProperties}>
+                        <button
+                          className="document-outline__item"
+                          onClick={() => window.dispatchEvent(new CustomEvent(REVEAL_EDITOR_LINE_EVENT, { detail: { line: heading.line } }))}
+                          type="button"
+                        >
+                          {heading.text}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
+              ) : (
+                <p className="muted-copy">{t(locale, 'documentOutlineEmpty')}</p>
+              )}
+            </CollapsibleSection>
+          ) : null}
+
+          {selectedNode?.type === 'document' && pageDetails ? (
+            <CollapsibleSection title={t(locale, 'pageDetailsTitle')} defaultOpen={false}>
+              <PageDetails locale={locale} onChange={onUpdatePageDetails} page={pageDetails} />
+            </CollapsibleSection>
+          ) : null}
+
+          {selectedNode?.type === 'document' && backlinks ? (
+            <CollapsibleSection title={t(locale, 'backlinksTitle')}>
+              {backlinks.pages.length + backlinks.notes.length > 0 ? (
+                <ul className="backlink-list">
+                  {backlinks.pages.map((page) => (
+                    <li key={`page-${page.nodeId}`}>
+                      <button className="backlink-list__item" onClick={() => onOpenBacklinkPage(page.nodeId)} type="button">
+                        <Icon name="file-earmark-text" />
+                        <span>{page.title}</span>
+                      </button>
+                    </li>
+                  ))}
+                  {backlinks.notes.map((note) => (
+                    <li key={`note-${note.noteId}-${note.relation}`}>
+                      <button className="backlink-list__item" onClick={() => onOpenResearchNote(note.noteId)} type="button">
+                        <Icon name="journal-text" />
+                        <span>{note.title}</span>
+                        <small>{t(locale, `researchRelation_${note.relation}`)}</small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted-copy">{t(locale, 'backlinksEmpty', { title: selectedNode.title })}</p>
+              )}
+            </CollapsibleSection>
+          ) : null}
 
           {/* ── Project Info (collapsible) ── */}
           <CollapsibleSection title={t(locale, 'projectInfo')} defaultOpen={false}>
@@ -325,7 +420,7 @@ export function ContextPanel({
                 >
                   {citationProfiles.map((profile) => (
                     <option key={profile.id} value={profile.id}>
-                      {profile.label}
+                      {citationProfileLabel(locale, profile)}
                     </option>
                   ))}
                 </Select>
@@ -335,7 +430,7 @@ export function ContextPanel({
                     <li key={profile.id}>
                       <div className="attachment-row">
                         <div>
-                          <strong>{profile.label}</strong>
+                          <strong>{citationProfileLabel(locale, profile)}</strong>
                           <span>
                             {profile.id} · {profile.bibliographySourceCount} {t(locale, 'citationSourcesCount')}
                           </span>
@@ -356,25 +451,13 @@ export function ContextPanel({
                   <ul className="stack-list stack-list--tight">
                     {citationDiagnostics.map((diagnostic) => (
                       <li key={`${diagnostic.profileId ?? 'profile'}:${diagnostic.sourcePath}:${diagnostic.message}`}>
-                        <div className="attachment-row">
-                          <div>
-                            <strong>{diagnostic.profileId ?? t(locale, 'citationProfile')}</strong>
-                            <span>{diagnostic.message}</span>
-                            <span>{diagnostic.sourcePath}</span>
-                          </div>
-                          <Button
-                            onClick={() =>
-                              void window.pecie.invokeSafe('path:openInFileManager', {
-                                path: `${project.projectPath}/${diagnostic.sourcePath}`
-                              })
-                            }
-                            size="sm"
-                            type="button"
-                            variant="ghost"
-                          >
-                            {t(locale, 'openCitationSource')}
-                          </Button>
-                        </div>
+                        <DiagnosticRow
+                          label={diagnostic.profileId ?? t(locale, 'citationProfile')}
+                          message={diagnostic.message}
+                          onOpenSource={() => openCitationSource(diagnostic.sourcePath)}
+                          openLabel={t(locale, 'openCitationSource')}
+                          sourcePath={diagnostic.sourcePath}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -391,34 +474,22 @@ export function ContextPanel({
                 <ul className="citation-library-diagnostics stack-list stack-list--tight">
                   {citationLibraryDiagnostics.map((diagnostic, index) => (
                     <li key={`${diagnostic.sourcePath}:${diagnostic.severity}:${index}`}>
-                      <div className="attachment-row">
-                        <div>
-                          <strong>
-                            <span
-                              className={`citation-library-diagnostic__severity citation-library-diagnostic__severity--${diagnostic.severity}`}
-                              data-severity={diagnostic.severity}
-                            >
-                              {diagnostic.severity === 'error'
-                                ? t(locale, 'citationLibraryDiagnosticSeverityError')
-                                : t(locale, 'citationLibraryDiagnosticSeverityWarning')}
-                            </span>
-                          </strong>
-                          <span>{diagnostic.message}</span>
-                          <span>{diagnostic.sourcePath}</span>
-                        </div>
-                        <Button
-                          onClick={() =>
-                            void window.pecie.invokeSafe('path:openInFileManager', {
-                              path: `${project.projectPath}/${diagnostic.sourcePath}`
-                            })
-                          }
-                          size="sm"
-                          type="button"
-                          variant="ghost"
-                        >
-                          {t(locale, 'openCitationSource')}
-                        </Button>
-                      </div>
+                      <DiagnosticRow
+                        label={
+                          <span
+                            className={`citation-library-diagnostic__severity citation-library-diagnostic__severity--${diagnostic.severity}`}
+                            data-severity={diagnostic.severity}
+                          >
+                            {diagnostic.severity === 'error'
+                              ? t(locale, 'citationLibraryDiagnosticSeverityError')
+                              : t(locale, 'citationLibraryDiagnosticSeverityWarning')}
+                          </span>
+                        }
+                        message={diagnostic.message}
+                        onOpenSource={() => openCitationSource(diagnostic.sourcePath)}
+                        openLabel={t(locale, 'openCitationSource')}
+                        sourcePath={diagnostic.sourcePath}
+                      />
                     </li>
                   ))}
                 </ul>

@@ -1,0 +1,167 @@
+/* ── Manual (Guide Center) ── */
+.manual .binder-search {
+  max-width: 32rem;
+}
+
+.manual-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pecie-space-xs);
+}
+
+.manual-toc__item {
+  min-height: 2.25rem;
+  padding: var(--pecie-space-xs) var(--pecie-space-md);
+  border: 1px solid var(--pecie-color-borderSubtle);
+  border-radius: var(--pecie-radius-full);
+  background: var(--pecie-color-background);
+  color: var(--pecie-color-text);
+  cursor: pointer;
+  font-family: var(--pecie-font-ui);
+  font-size: 0.85rem;
+  font-weight: 600;
+  transition:
+    background var(--pecie-transition-fast),
+    border-color var(--pecie-transition-fast);
+}
+
+.manual-toc__item:hover {
+  border-color: var(--pecie-color-border);
+  background: var(--pecie-color-surfaceHover);
+}
+
+.manual-chapter h3 {
+  scroll-margin-top: var(--pecie-space-md);
+}
+
+.manual-chapter h3:focus {
+  outline: none;
+}
+
+.manual-topics {
+  display: grid;
+  gap: var(--pecie-space-sm);
+}
+
+.manual-topic {
+  border: 1px solid var(--pecie-color-borderSubtle);
+  border-radius: var(--pecie-radius-lg);
+  background: var(--pecie-color-background);
+  transition: border-color var(--pecie-transition-fast);
+}
+
+.manual-topic[open] {
+  border-color: var(--pecie-color-border);
+}
+
+.manual-topic__summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title marker'
+    'lead marker';
+  column-gap: var(--pecie-space-md);
+  row-gap: var(--pecie-space-xxs);
+  padding: var(--pecie-space-md) var(--pecie-space-lg);
+  border-radius: var(--pecie-radius-lg);
+  cursor: pointer;
+  list-style: none;
+}
+
+.manual-topic__summary::-webkit-details-marker {
+  display: none;
+}
+
+.manual-topic__summary::after {
+  content: '';
+  grid-area: marker;
+  align-self: center;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 2px solid var(--pecie-color-textMuted);
+  border-bottom: 2px solid var(--pecie-color-textMuted);
+  transform: rotate(45deg);
+  transition: transform var(--pecie-transition-fast);
+}
+
+.manual-topic[open] > .manual-topic__summary::after {
+  transform: rotate(225deg);
+}
+
+.manual-topic__summary:hover {
+  background: var(--pecie-color-surfaceHover);
+}
+
+.manual-topic__summary:focus-visible {
+  outline: 2px solid var(--pecie-color-accent);
+  outline-offset: 2px;
+}
+
+.manual-topic__title {
+  grid-area: title;
+  color: var(--pecie-color-text);
+  font-family: var(--pecie-font-heading);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.manual-topic__lead {
+  grid-area: lead;
+  color: var(--pecie-color-textMuted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  max-width: 75ch;
+}
+
+.manual-topic__body {
+  display: grid;
+  gap: var(--pecie-space-sm);
+  padding: 0 var(--pecie-space-lg) var(--pecie-space-lg);
+  max-width: 75ch;
+}
+
+.manual-topic__body h4 {
+  margin: var(--pecie-space-xs) 0 0;
+  color: var(--pecie-color-textMuted);
+  font-family: var(--pecie-font-ui);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.manual-topic__steps,
+.manual-topic__tips {
+  display: grid;
+  gap: var(--pecie-space-xs);
+  margin: 0;
+  padding-left: var(--pecie-space-lg);
+  line-height: 1.55;
+}
+
+.manual-topic__steps li::marker {
+  color: var(--pecie-color-accent);
+  font-weight: 700;
+}
+
+.manual-ui-label {
+  font-weight: 650;
+  color: var(--pecie-color-text);
+}
+
+.manual-empty {
+  margin: 0;
+  color: var(--pecie-color-textMuted);
+}
+
+.guide-example-pair--source {
+  grid-template-columns: 1fr;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .manual-topic,
+  .manual-topic__summary::after,
+  .manual-toc__item {
+    transition: none;
+  }
+}

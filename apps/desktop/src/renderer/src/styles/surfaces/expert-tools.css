@@ -1,0 +1,190 @@
+/* Expert tools: local history, tags, guided reset and structured logs. */
+.expert-tools__panel {
+  display: grid;
+  gap: var(--pecie-space-md);
+  min-width: 0;
+}
+
+.expert-tools__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--pecie-space-sm) var(--pecie-space-md);
+}
+
+.expert-tools__form .field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.expert-tools code,
+.expert-tools time {
+  font-family: var(--pecie-font-mono);
+  font-size: var(--pecie-small-size);
+}
+
+/* A linear graph: one dot per commit on a continuous rail. */
+.expert-history {
+  display: grid;
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.expert-history__commit {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--pecie-space-lg) minmax(0, 1fr);
+  gap: var(--pecie-space-sm);
+  padding-block: var(--pecie-space-xs);
+}
+
+.expert-history__commit::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--pecie-space-lg) / 2 - 1px);
+  width: 2px;
+  background: var(--pecie-color-borderSubtle);
+}
+
+.expert-history__commit:first-child::before {
+  inset-block-start: 50%;
+}
+
+.expert-history__commit:last-child::before {
+  inset-block-end: 50%;
+}
+
+.expert-history__dot {
+  position: relative;
+  align-self: center;
+  justify-self: center;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--pecie-color-surface);
+  border-radius: var(--pecie-radius-full);
+  background: var(--pecie-color-textSubtle);
+}
+
+.expert-history__dot--milestone {
+  background: var(--pecie-color-accent);
+}
+
+.expert-history__dot--restore {
+  background: var(--pecie-color-warning);
+}
+
+.expert-history__body {
+  display: grid;
+  gap: var(--pecie-space-xxs);
+  min-width: 0;
+}
+
+.expert-history__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--pecie-space-xs) var(--pecie-space-sm);
+}
+
+.expert-history__line strong {
+  overflow-wrap: anywhere;
+}
+
+.expert-history__body small {
+  color: var(--pecie-color-textMuted);
+}
+
+.expert-history__ref {
+  padding: 0 var(--pecie-space-xs);
+  border: 1px solid var(--pecie-color-accent);
+  border-radius: var(--pecie-radius-full);
+  color: var(--pecie-color-text);
+  font-size: var(--pecie-small-size);
+}
+
+.expert-tags,
+.expert-changes,
+.expert-logs {
+  display: grid;
+  gap: var(--pecie-space-xxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.expert-tags li {
+  display: flex;
+  align-items: center;
+  gap: var(--pecie-space-sm);
+}
+
+.expert-tags .pecie-icon {
+  color: var(--pecie-color-accent);
+}
+
+.expert-changes {
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.expert-changes__item {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: var(--pecie-space-sm);
+  font-size: var(--pecie-small-size);
+}
+
+.expert-changes__item code {
+  overflow-wrap: anywhere;
+}
+
+.expert-changes__item--deleted span {
+  color: var(--pecie-color-danger);
+}
+
+.expert-logs {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.expert-logs__entry {
+  display: grid;
+  grid-template-columns: auto auto minmax(8rem, auto) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--pecie-space-sm);
+  padding: var(--pecie-space-xxs) var(--pecie-space-sm);
+  border-radius: var(--pecie-radius-sm);
+  font-size: var(--pecie-small-size);
+}
+
+.expert-logs__entry:nth-child(odd) {
+  background: var(--pecie-color-surfaceHover);
+}
+
+.expert-logs__level {
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.expert-logs__entry--warn .expert-logs__level {
+  color: var(--pecie-color-warning);
+}
+
+.expert-logs__entry--error .expert-logs__level {
+  color: var(--pecie-color-danger);
+}
+
+@media (max-width: 720px) {
+  .expert-logs__entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+.expert-tools__tabs {
+  justify-self: start;
+}

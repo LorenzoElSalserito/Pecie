@@ -1,0 +1,325 @@
+/*
+ * Reference panel: a read-only document beside the editor (PDF, spreadsheet, e-book, slides, rich text).
+ * It lives inside the main column, so opening it never remounts the editor. Up to 1279px it takes at
+ * most 45% of the column; below 960px it becomes a drawer over the main view, like the side panels.
+ */
+.workspace-main {
+  --reference-column: clamp(20rem, var(--reference-width, 30rem), 60%);
+  position: relative;
+  grid-column: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--pecie-space-sm);
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-main--with-reference {
+  grid-template-columns: minmax(0, 1fr) auto var(--reference-column);
+}
+
+.workspace-main > .editor-surface,
+.workspace-main > .workspace-alt-view {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.workspace-main > .resize-handle--reference {
+  grid-column: 2;
+}
+
+.workspace-main > .reference-pane {
+  grid-column: 3;
+}
+
+@media (max-width: 1279px) {
+  .workspace-main {
+    --reference-column: clamp(18rem, var(--reference-width, 30rem), 45%);
+  }
+}
+
+@media (max-width: 959px) {
+  .workspace-main--with-reference {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-main > .resize-handle--reference {
+    display: none;
+  }
+
+  .workspace-main > .reference-pane {
+    position: absolute;
+    grid-column: 1 / -1;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 15;
+    width: min(32rem, calc(100% - var(--pecie-space-xl)));
+    box-shadow: var(--pecie-shadow-lg);
+  }
+}
+
+.reference-pane {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--pecie-color-borderSubtle);
+  border-radius: var(--pecie-radius-xl);
+  background: var(--pecie-color-surface);
+}
+
+.reference-pane__header {
+  display: flex;
+  align-items: center;
+  gap: var(--pecie-space-xs);
+  padding: var(--pecie-space-sm) var(--pecie-space-sm) var(--pecie-space-sm) var(--pecie-space-md);
+  border-bottom: 1px solid var(--pecie-color-borderSubtle);
+}
+
+.reference-pane__icon {
+  flex-shrink: 0;
+  color: var(--pecie-color-textMuted);
+}
+
+.reference-pane__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-compact-size);
+  font-weight: 650;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-pane__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.reference-pane__body--pdf,
+.reference-pane__body--epub,
+.reference-pane__body--sheet {
+  overflow: hidden;
+}
+
+.reference-pane__notice {
+  margin: 0;
+  padding: var(--pecie-space-md);
+  color: var(--pecie-color-textMuted);
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-small-size);
+}
+
+.reference-pane__notice--footer {
+  padding-block: var(--pecie-space-xs);
+  border-top: 1px solid var(--pecie-color-borderSubtle);
+}
+
+.reference-pane__problem {
+  display: grid;
+  justify-items: start;
+  gap: var(--pecie-space-md);
+  padding: var(--pecie-space-lg) var(--pecie-space-md);
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-compact-size);
+}
+
+.reference-pane__problem p {
+  margin: 0;
+}
+
+/* ── Toolbar shared by the PDF and e-book views ── */
+.reference-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--pecie-space-xxs);
+  padding: var(--pecie-space-xs) var(--pecie-space-sm);
+  border-bottom: 1px solid var(--pecie-color-borderSubtle);
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-small-size);
+}
+
+.reference-toolbar__button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  border: 1px solid transparent;
+  border-radius: var(--pecie-radius-md);
+  background: transparent;
+  color: var(--pecie-color-textMuted);
+  cursor: pointer;
+  transition:
+    background-color var(--pecie-transition-fast),
+    color var(--pecie-transition-fast);
+}
+
+.reference-toolbar__button:hover:not(:disabled) {
+  background: var(--pecie-color-surfaceHover);
+  color: var(--pecie-color-text);
+}
+
+.reference-toolbar__button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--pecie-color-accent) 10%, var(--pecie-color-surface));
+  color: var(--pecie-color-text);
+}
+
+.reference-toolbar__button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.reference-toolbar__button:focus-visible,
+.reference-toolbar__page-input:focus-visible,
+.reference-toolbar__select:focus-visible,
+.pdf-view__scroller:focus-visible,
+.sheet-view__panel:focus-visible,
+.sheet-view__tab:focus-visible,
+.reference-document:focus-visible,
+.reference-text:focus-visible {
+  outline: 2px solid var(--pecie-color-focus);
+  outline-offset: -2px;
+}
+
+.reference-toolbar__page {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pecie-space-xs);
+  margin-inline-start: var(--pecie-space-xs);
+  color: var(--pecie-color-textMuted);
+}
+
+.reference-toolbar__page-input {
+  width: 3.25rem;
+  min-height: 1.75rem;
+  padding: 0 var(--pecie-space-xs);
+  border: 1px solid var(--pecie-color-border);
+  border-radius: var(--pecie-radius-sm);
+  background: var(--pecie-color-background);
+  color: var(--pecie-color-text);
+  font: inherit;
+  text-align: center;
+}
+
+.reference-toolbar__spacer {
+  flex: 1;
+}
+
+.reference-toolbar__zoom {
+  min-width: 3rem;
+  color: var(--pecie-color-textMuted);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.reference-toolbar__select {
+  flex: 1;
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0 var(--pecie-space-sm);
+  border: 1px solid var(--pecie-color-border);
+  border-radius: var(--pecie-radius-md);
+  background: var(--pecie-color-background);
+  color: var(--pecie-color-text);
+  font: inherit;
+}
+
+/* ── PDF ── */
+.pdf-view {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.pdf-view__scroller {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--pecie-color-background);
+}
+
+.pdf-view__pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  min-width: 100%;
+  padding: var(--pecie-space-sm);
+}
+
+/* Pages stay paper-white in both themes: they are the document as printed. */
+.pdf-view__page {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: var(--pecie-radius-xs);
+  background: var(--pecie-palette-white);
+  box-shadow: var(--pecie-shadow-sm);
+}
+
+.pdf-view__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Transparent text over the canvas, positioned by pdf.js, so text can be selected and copied. */
+.pdf-view__page .textLayer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
+
+.pdf-view__page .textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.pdf-view__page .textLayer > :not(.markedContent),
+.pdf-view__page .textLayer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-view__page .textLayer .markedContent {
+  display: contents;
+}
+
+.pdf-view__page .textLayer ::selection {
+  background: color-mix(in srgb, var(--pecie-color-accent) 30%, transparent);
+}
+
+/* The Research view shows its selected PDF with the same viewer, in a fixed-height frame. */
+.research-view__pdf {
+  display: flex;
+  flex-direction: column;
+  height: min(70vh, 48rem);
+  min-height: 24rem;
+  overflow: hidden;
+  border: 1px solid var(--pecie-color-borderSubtle);
+  border-radius: var(--pecie-radius-lg);
+}

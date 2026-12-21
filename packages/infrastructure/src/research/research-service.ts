@@ -21,11 +21,13 @@ import {
   type ResearchLinkRecord,
   type ResearchNoteKind,
   type ResearchNoteRecord,
+  UserFacingError,
   validateBinderDocument,
   validatePdfLibrary,
   validateResearchLinkMap,
   validateResearchNote
 } from '@pecie/schemas'
+import { parseFrontmatter, slugify, stripFrontmatter } from '@pecie/domain'
 
 import { ProjectFileSystem } from '../fs/project-file-system'
 
@@ -50,7 +52,7 @@ export class ResearchService {
       id: noteId,
       title,
       kind: input.kind,
-      path: `${NOTES_DIRECTORY}/${this.slugify(title)}-${noteId.slice(-8)}.md`,
+      path: `${NOTES_DIRECTORY}/${slugify(title)}-${noteId.slice(-8)}.md`,
       includeInExport: false,
       createdAt,
       updatedAt: createdAt,
@@ -92,7 +94,7 @@ export class ResearchService {
       const importedAt = new Date().toISOString()
       const originalFilename = path.basename(sourcePath)
       const displayName = path.basename(originalFilename, '.pdf')
-      const relativePath = `${PDF_DIRECTORY}/${this.slugify(displayName)}-${sha256.slice(0, 8)}.pdf`
+      const relativePath = `${PDF_DIRECTORY}/${slugify(displayName)}-${sha256.slice(0, 8)}.pdf`
 
       await this.fileSystem.copyIntoProject(input.projectPath, sourcePath, relativePath)
 
@@ -183,9 +185,14 @@ export class ResearchService {
         entries
           .filter((entry) => entry.isFile() && path.extname(entry.name).toLowerCase() === '.md')
           .map(async (entry) => {
-            const relativePath = `${NOTES_DIRECTORY}/${entry.name}`
-            const raw = await this.fileSystem.readText(projectPath, relativePath)
-            return this.parseResearchNote(relativePath, raw)
+            // One unreadable note must not hide the others.
+            try {
+              const relativePath = `${NOTES_DIRECTORY}/${entry.name}`
+              const raw = await this.fileSystem.readText(projectPath, relativePath)
+              return this.parseResearchNote(relativePath, raw)
+            } catch {
+              return null
+            }
           })
       )
 
@@ -198,7 +205,7 @@ export class ResearchService {
   }
 
   private parseResearchNote(relativePath: string, rawDocument: string): ResearchNoteRecord | null {
-    const frontmatter = this.parseFrontmatter(rawDocument)
+    const frontmatter = parseFrontmatter(rawDocument, { lists: false })
     if (frontmatter.type !== 'research-note' || typeof frontmatter.researchNoteId !== 'string') {
       return null
     }
@@ -211,7 +218,7 @@ export class ResearchService {
       includeInExport: false,
       createdAt: typeof frontmatter.createdAt === 'string' ? frontmatter.createdAt : new Date().toISOString(),
       updatedAt: typeof frontmatter.updatedAt === 'string' ? frontmatter.updatedAt : new Date().toISOString(),
-      body: this.stripFrontmatter(rawDocument)
+      body: stripFrontmatter(rawDocument)
     })
   }
 
@@ -247,7 +254,7 @@ export class ResearchService {
     if (type === 'note') {
       const notes = await this.readResearchNotes(projectPath)
       if (!notes.some((note) => note.id === id)) {
-        throw new Error(`Research note not found: ${id}`)
+        throw new UserFacingError('research-item-not-found', {}, `note ${id}`)
       }
       return
     }
@@ -255,14 +262,14 @@ export class ResearchService {
     if (type === 'pdf') {
       const library = await this.readPdfLibrary(projectPath)
       if (!library.items.some((item) => item.id === id)) {
-        throw new Error(`Research PDF not found: ${id}`)
+        throw new UserFacingError('research-item-not-found', {}, `pdf ${id}`)
       }
       return
     }
 
     const binder = validateBinderDocument(await this.fileSystem.readJson(projectPath, 'binder.json'))
     if (!binder.nodes.some((node) => node.documentId === id)) {
-      throw new Error(`Binder document not found: ${id}`)
+      throw new UserFacingError('document-not-found', {}, id)
     }
   }
 
@@ -283,58 +290,7 @@ export class ResearchService {
     return `${frontmatter}${note.body}`
   }
 
-  private parseFrontmatter(rawDocument: string): Record<string, string | boolean> {
-    if (!rawDocument.startsWith('---')) {
-      return {}
-    }
-
-    const parts = rawDocument.split('---')
-    if (parts.length < 3) {
-      return {}
-    }
-
-    const frontmatter: Record<string, string | boolean> = {}
-    for (const line of parts[1]
-      .trim()
-      .split('\n')
-      .map((entry) => entry.trim())
-      .filter(Boolean)) {
-      const separatorIndex = line.indexOf(':')
-      if (separatorIndex === -1) {
-        continue
-      }
-
-      const key = line.slice(0, separatorIndex).trim()
-      const rawValue = line.slice(separatorIndex + 1).trim()
-      frontmatter[key] = rawValue === 'false' ? false : rawValue === 'true' ? true : rawValue
-    }
-
-    return frontmatter
-  }
-
-  private stripFrontmatter(rawDocument: string): string {
-    if (!rawDocument.startsWith('---')) {
-      return rawDocument
-    }
-
-    const parts = rawDocument.split('---')
-    if (parts.length < 3) {
-      return rawDocument
-    }
-
-    return parts.slice(2).join('---').trimStart()
-  }
-
   private normalizeResearchKind(value: unknown): ResearchNoteKind {
     return value === 'methodological' || value === 'discarded' || value === 'supervision' ? value : 'idea'
-  }
-
-  private slugify(value: string): string {
-    return value
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
   }
 }

@@ -11,44 +11,35 @@
   align-items: center;
   justify-content: center;
   min-height: 2rem;
-  padding: 0.35rem 0.7rem;
+  padding: var(--pecie-space-xs) var(--pecie-space-md);
   border: 1px solid var(--pecie-color-border);
   border-radius: var(--pecie-radius-full);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 20%, transparent), transparent 46%),
-    color-mix(in srgb, var(--pecie-color-surfaceStrong) 72%, transparent);
+  background: color-mix(in srgb, var(--pecie-color-surfaceStrong) 72%, transparent);
   color: var(--pecie-color-textMuted);
   font-family: var(--pecie-font-ui);
   font-size: var(--pecie-small-size);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 28%, transparent);
 }
 
 .status-pill--warning {
   border-color: color-mix(in srgb, var(--pecie-color-warning) 30%, var(--pecie-color-border));
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 16%, transparent), transparent 46%),
-    color-mix(in srgb, var(--pecie-color-warning) 16%, transparent);
+  background: color-mix(in srgb, var(--pecie-color-warning) 16%, transparent);
   color: var(--pecie-color-warning);
 }
 
 .status-pill--danger {
   border-color: color-mix(in srgb, var(--pecie-color-danger) 30%, var(--pecie-color-border));
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 16%, transparent), transparent 46%),
-    color-mix(in srgb, var(--pecie-color-danger) 14%, transparent);
+  background: color-mix(in srgb, var(--pecie-color-danger) 14%, transparent);
   color: var(--pecie-color-danger);
 }
 
 .citation-library-diagnostic__severity {
   display: inline-flex;
   align-items: center;
-  padding: 0.15rem 0.6rem;
+  padding: var(--pecie-space-xxs) var(--pecie-space-sm);
   border-radius: var(--pecie-radius-full);
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: var(--pecie-small-size);
+  font-weight: 600;
 }
 
 .citation-library-diagnostic__severity--warning {
@@ -64,14 +55,11 @@
 .segmented-control {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
-  padding: 0.16rem;
+  gap: var(--pecie-space-xs);
+  padding: var(--pecie-space-xxs);
   border: 1px solid var(--pecie-color-borderSubtle);
-  border-radius: var(--pecie-radius-full);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 16%, transparent), transparent 40%),
-    color-mix(in srgb, var(--pecie-color-surfaceStrong) 46%, var(--pecie-color-background));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 26%, transparent);
+  border-radius: var(--pecie-radius-md);
+  background: color-mix(in srgb, var(--pecie-color-surfaceStrong) 46%, var(--pecie-color-background));
 }
 
 .segmented-control__item {
@@ -79,9 +67,9 @@
   align-items: center;
   justify-content: center;
   min-height: 1.9rem;
-  padding: 0.28rem 0.62rem;
+  padding: var(--pecie-space-xs) var(--pecie-space-sm);
   border: 0;
-  border-radius: var(--pecie-radius-full);
+  border-radius: var(--pecie-radius-sm);
   background: transparent;
   color: var(--pecie-color-textMuted);
   cursor: pointer;
@@ -90,10 +78,19 @@
   font-weight: 600;
 }
 
+.segmented-control__item:hover:not(.segmented-control__item--active) {
+  color: var(--pecie-color-text);
+  background: color-mix(in srgb, var(--pecie-color-surfaceHover) 70%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .segmented-control__item {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+}
+
 .segmented-control__item--active {
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 24%, transparent), transparent 42%),
-    var(--pecie-color-background);
+  background: var(--pecie-color-background);
   color: var(--pecie-color-text);
   box-shadow: var(--pecie-shadow-sm);
 }
@@ -101,12 +98,10 @@
 .format-chip,
 .toggle-chip {
   min-height: 2rem;
-  padding: 0.36rem 0.58rem;
+  padding: var(--pecie-space-xs) var(--pecie-space-sm);
   border: 1px solid var(--pecie-color-border);
-  border-radius: var(--pecie-radius-full);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 14%, transparent), transparent 40%),
-    color-mix(in srgb, var(--pecie-color-surfaceStrong) 24%, transparent);
+  border-radius: var(--pecie-radius-md);
+  background: color-mix(in srgb, var(--pecie-color-surfaceStrong) 24%, transparent);
   color: var(--pecie-color-textMuted);
   cursor: pointer;
   font-family: var(--pecie-font-ui);
@@ -123,11 +118,8 @@
   min-height: 2.1rem;
   padding: 0;
   border-radius: var(--pecie-radius-md);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 14%, transparent), transparent 40%),
-    color-mix(in srgb, var(--pecie-color-surfaceStrong) 42%, var(--pecie-color-background));
+  background: color-mix(in srgb, var(--pecie-color-surfaceStrong) 42%, var(--pecie-color-background));
   color: var(--pecie-color-text);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 24%, transparent);
   transition:
     background var(--pecie-transition-fast),
     border-color var(--pecie-transition-fast),
@@ -157,10 +149,6 @@
       transform var(--pecie-transition-fast);
   }
 
-  .format-chip:hover {
-    transform: translateY(-1px);
-  }
-
   .format-chip:active {
     transform: translateY(0) scale(0.96);
   }
@@ -185,17 +173,13 @@
 .format-chip:hover,
 .toggle-chip:hover {
   border-color: color-mix(in srgb, var(--pecie-color-accent) 32%, var(--pecie-color-border));
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 20%, transparent), transparent 48%),
-    color-mix(in srgb, var(--pecie-color-accent) 8%, var(--pecie-color-background));
+  background: color-mix(in srgb, var(--pecie-color-accent) 8%, var(--pecie-color-background));
   box-shadow: var(--pecie-shadow-sm);
 }
 
 .toggle-chip[aria-pressed='true'] {
   border-color: color-mix(in srgb, var(--pecie-color-accent) 48%, var(--pecie-color-border));
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 18%, transparent), transparent 48%),
-    color-mix(in srgb, var(--pecie-color-accent) 12%, var(--pecie-color-background));
+  background: color-mix(in srgb, var(--pecie-color-accent) 12%, var(--pecie-color-background));
   color: var(--pecie-color-text);
 }
 

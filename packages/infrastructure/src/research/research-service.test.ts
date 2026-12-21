@@ -67,6 +67,29 @@ describe('ResearchService', () => {
     expect(listed.notes[0]?.body).toContain('private research note')
   })
 
+  it('lists a note with an empty body, and a damaged note file hides no other note', async () => {
+    const baseDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-research-'))
+    cleanupPaths.push(baseDirectory)
+    const fileSystem = new ProjectFileSystem()
+    const projectService = new ProjectService(fileSystem, noopIndexAdapter)
+    const researchService = new ResearchService(fileSystem)
+    const project = await projectService.createProject({
+      directory: baseDirectory,
+      projectName: 'research-empty',
+      title: 'Research Empty',
+      language: 'en-US',
+      template: 'blank',
+      authorProfile: { name: 'Fixture Author', role: 'writer', preferredLanguage: 'en-US' }
+    })
+
+    await researchService.createResearchNote({ projectPath: project.projectPath, title: 'Only a title', kind: 'idea' })
+    await researchService.createResearchNote({ projectPath: project.projectPath, title: 'With text', kind: 'idea', body: 'Some text.' })
+    await writeFile(path.join(project.projectPath, 'research/notes/broken.md'), '---\ntype: research-note\nresearchNoteId: \n---\n', 'utf8')
+
+    const listed = await researchService.listResearchNotes({ projectPath: project.projectPath })
+    expect(listed.notes.map((note) => note.title).sort()).toEqual(['Only a title', 'With text'])
+  })
+
   it('imports pdf files with deduplication by content hash', async () => {
     const baseDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-research-pdf-'))
     cleanupPaths.push(baseDirectory)

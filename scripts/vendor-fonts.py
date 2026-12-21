@@ -4,6 +4,9 @@ Vendor the bundled typography catalog into the desktop renderer.
 
     python3 scripts/vendor-fonts.py            # download (latin + latin-ext, woff2) then copy into the repo
     python3 scripts/vendor-fonts.py --copy-only <download-dir>
+    python3 scripts/vendor-fonts.py --add 'Family One' 'Family Two'
+                                               # download only these families and append them,
+                                               # leaving the files already in the repo untouched
 
 Sources: Google Fonts CSS API (OFL / Apache / UFL families) + the OpenDyslexic woff files
 already stored in the repo. Output:
@@ -15,7 +18,8 @@ Requires network access only when downloading; the app itself never fetches font
 """
 import json, os, re, sys, urllib.request, urllib.parse, time
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', 'build', 'fonts-download')
+ADD = sys.argv[sys.argv.index('--add') + 1:] if '--add' in sys.argv else []
+OUT = sys.argv[1] if len(sys.argv) > 1 and not ADD else os.path.join(os.path.dirname(__file__), '..', 'build', 'fonts-download')
 UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
 # (family, axes-spec, license-dir-slug)
 FAMILIES = [
@@ -71,6 +75,21 @@ FAMILIES = [
  ('JetBrains Mono','ital,wght@0,100..800;1,100..800'),
  ('Source Code Pro','ital,wght@0,200..900;1,200..900'),
  ('Courier Prime','ital,wght@0,400;0,700;1,400;1,700'),
+ # Families shared with the Doku catalog.
+ ('Atkinson Hyperlegible Next','ital,wght@0,200..800;1,200..800'),
+ ('Figtree','ital,wght@0,300..900;1,300..900'),
+ ('Karla','ital,wght@0,200..800;1,200..800'),
+ ('Montserrat','ital,wght@0,100..900;1,100..900'),
+ ('Nunito','ital,wght@0,200..1000;1,200..1000'),
+ ('Outfit','wght@100..900'),
+ ('Raleway','ital,wght@0,100..900;1,100..900'),
+ ('Roboto','ital,wght@0,100..900;1,100..900'),
+ ('Rubik','ital,wght@0,300..900;1,300..900'),
+ ('Ubuntu','ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700'),
+ ('Fira Code','wght@300..700'),
+ ('Inconsolata','wght@200..900'),
+ ('Red Hat Mono','ital,wght@0,300..700;1,300..700'),
+ ('Roboto Mono','ital,wght@0,100..700;1,100..700'),
 ]
 KEEP = {'latin','latin-ext'}
 def slug(name): return re.sub(r'[^a-z0-9]+','-',name.lower()).strip('-')
@@ -85,7 +104,7 @@ def get(url, binary=False):
             time.sleep(2*(attempt+1)); err=e
     raise err
 manifest = []
-for family, axes in ([] if '--copy-only' in sys.argv else FAMILIES):
+for family, axes in ([] if '--copy-only' in sys.argv else [entry for entry in FAMILIES if not ADD or entry[0] in ADD]):
     s = slug(family)
     d = os.path.join(OUT, s); os.makedirs(d, exist_ok=True)
     url = 'https://fonts.googleapis.com/css2?family=' + urllib.parse.quote(family).replace('%20','+') + ':' + axes + '&display=swap'
@@ -127,6 +146,35 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 RENDERER = os.path.join(REPO, 'apps/desktop/src/renderer/src')
 FONTS_DIR = os.path.join(RENDERER, 'asset/fonts')
 KEEP_STATIC = {'normal': {'400', '500', '600', '700'}, 'italic': {'400', '700'}}
+
+def append(manifest):
+    """Adds new families after the existing ones, before the OpenDyslexic block, without touching other files."""
+    css_path = os.path.join(RENDERER, 'styles/fonts.css')
+    lic_path = os.path.join(FONTS_DIR, 'LICENSE.md')
+    css_text = open(css_path).read(); lic_text = open(lic_path).read()
+    css_new, lic_new = [], []
+    for fam in manifest:
+        slug = fam['slug']; dest = os.path.join(FONTS_DIR, slug)
+        if os.path.isdir(dest) or f"font-family: '{fam['family']}';" in css_text:
+            raise SystemExit(f"{fam['family']} is already bundled")
+        os.makedirs(dest)
+        static = all(' ' not in f['weight'] for f in fam['faces'])
+        kept = [f for f in fam['faces'] if not (static and f['weight'] not in KEEP_STATIC[f['style']])]
+        for f in kept: shutil.copy(os.path.join(OUT, f['file']), dest)
+        if fam['license']: shutil.copy(os.path.join(OUT, slug, fam['license']['file']), dest)
+        lic_new.append(f"- **{fam['family']}** — {fam['license']['kind'].upper() if fam['license'] else 'OFL'} (`{slug}/{fam['license']['file'] if fam['license'] else 'OFL.txt'}`)")
+        css_new.append(f"/* {fam['family']} */")
+        for f in kept:
+            css_new += ['@font-face {', f"  font-family: '{fam['family']}';", f"  font-style: {f['style']};", f"  font-weight: {f['weight']};"]
+            if f['stretch']: css_new.append(f"  font-stretch: {f['stretch']};")
+            css_new += ['  font-display: swap;', f"  src: url('../asset/fonts/{f['file']}') format('woff2');", f"  unicode-range: {f['unicodeRange']};", '}']
+        css_new.append('')
+    marker = '/* OpenDyslexic'
+    css_text = css_text.replace(marker, '\n'.join(css_new) + marker, 1)
+    lic_marker = '- **OpenDyslexic**'
+    lic_text = lic_text.replace(lic_marker, '\n'.join(lic_new) + '\n' + lic_marker, 1)
+    open(css_path, 'w').write(css_text); open(lic_path, 'w').write(lic_text)
+    print('fonts.css faces:', css_text.count('@font-face {'))
 
 def vendor(manifest):
     css = ['/*',
@@ -170,5 +218,7 @@ if __name__ == '__main__':
     if '--copy-only' in sys.argv:
         OUT = sys.argv[sys.argv.index('--copy-only') + 1]
         vendor(json.load(open(os.path.join(OUT, 'manifest.json'))))
+    elif ADD:
+        append(manifest)
     else:
         vendor(manifest)

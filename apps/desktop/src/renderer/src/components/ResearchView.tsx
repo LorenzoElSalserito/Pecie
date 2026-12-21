@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { Button, Chip } from '@pecie/ui'
 
 import { t } from '../i18n'
+import { PdfViewer } from './reference/PdfViewer'
 import type { ResearchViewProps } from './types'
 
 const relationOptions = [
@@ -47,7 +48,7 @@ export function ResearchView({
     return graph.links.filter((link) => activeIds.has(link.sourceId) || activeIds.has(link.targetId))
   }, [graph, selectedBinderDocumentId, selectedNoteId, selectedPdfId])
 
-  const pdfUrl = selectedPdf ? encodeURI(`file://${projectPath.replace(/\\/g, '/')}/${selectedPdf.relativePath}`) : null
+  const [failedPdfId, setFailedPdfId] = useState<string | null>(null)
 
   return (
     <section className="workspace-alt-view research-view">
@@ -73,7 +74,7 @@ export function ResearchView({
       </div>
 
       <div className="research-view__layout">
-        <aside className="research-view__sidebar">
+        <div className="research-view__sidebar">
           <section className="context-card context-card--soft">
             <div className="context-card__heading">
               <h3>{t(locale, 'researchCreateNoteTitle')}</h3>
@@ -189,7 +190,7 @@ export function ResearchView({
               ))}
             </ul>
           </section>
-        </aside>
+        </div>
 
         <div className="research-view__detail">
           <section className="context-card context-card--soft">
@@ -266,7 +267,21 @@ export function ResearchView({
               <div className="context-card__heading">
                 <h3>{selectedPdf?.displayName ?? t(locale, 'researchEmptyPdfTitle')}</h3>
               </div>
-              {pdfUrl ? <iframe className="attachment-preview-frame" src={pdfUrl} title={selectedPdf?.displayName ?? 'PDF'} /> : <p>{t(locale, 'researchEmptyPdfBody')}</p>}
+              {!selectedPdf ? (
+                <p>{t(locale, 'researchEmptyPdfBody')}</p>
+              ) : failedPdfId === selectedPdf.id ? (
+                <p>{t(locale, 'referenceUnreadable')}</p>
+              ) : (
+                <div className="research-view__pdf">
+                  <PdfViewer
+                    key={selectedPdf.id}
+                    locale={locale}
+                    onError={() => setFailedPdfId(selectedPdf.id)}
+                    projectPath={projectPath}
+                    relativePath={selectedPdf.relativePath}
+                  />
+                </div>
+              )}
             </section>
           </div>
 

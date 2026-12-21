@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react'
 import { Button, Dialog } from '@pecie/ui'
 
 import { t } from '../i18n'
+import { ConfirmDialog } from './ConfirmDialog'
 import type { ProjectLibraryDialogProps } from './types'
-import { pathLabel } from './utils'
+import { describeError, pathLabel } from './utils'
 
 export function ProjectLibraryDialog({
   open,
@@ -19,11 +20,13 @@ export function ProjectLibraryDialog({
 }: ProjectLibraryDialogProps): React.JSX.Element | null {
   const [busyPath, setBusyPath] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
+  const [pendingDeletePath, setPendingDeletePath] = useState<string | null>(null)
 
   useEffect(() => {
     if (open) {
       setBusyPath(null)
       setStatus(null)
+      setPendingDeletePath(null)
     }
   }, [open])
 
@@ -38,7 +41,7 @@ export function ProjectLibraryDialog({
       await action()
       setStatus(t(locale, successKey))
     } catch (error: unknown) {
-      setStatus(error instanceof Error ? error.message : t(locale, 'projectActionFailed'))
+      setStatus(describeError(locale, error, 'projectActionFailed'))
     } finally {
       setBusyPath(null)
     }
@@ -78,7 +81,7 @@ export function ProjectLibraryDialog({
           )}
           <Button
             disabled={busyPath === projectPath}
-            onClick={() => void runAction(projectPath, () => onDeleteProject(projectPath), 'projectDeleted')}
+            onClick={() => setPendingDeletePath(projectPath)}
             size="sm"
             variant="ghost"
           >
@@ -91,6 +94,20 @@ export function ProjectLibraryDialog({
 
   return (
     <Dialog open={open} onClose={onClose} size="default" icon="collection" title={t(locale, 'manageProjectsTitle')}>
+      <ConfirmDialog
+        body={t(locale, 'projectDeleteBody', { path: pendingDeletePath ?? '' })}
+        busy={busyPath !== null}
+        confirmLabel={t(locale, 'deleteProject')}
+        locale={locale}
+        onCancel={() => setPendingDeletePath(null)}
+        onConfirm={() => {
+          const projectPath = pendingDeletePath
+          if (!projectPath) return
+          void runAction(projectPath, () => onDeleteProject(projectPath), 'projectDeleted').finally(() => setPendingDeletePath(null))
+        }}
+        open={pendingDeletePath !== null}
+        title={t(locale, 'projectDeleteTitle', { title: pendingDeletePath ? pathLabel(pendingDeletePath) : '' })}
+      />
       <div className="dialog-form">
         <section className="context-card">
           <h3>{t(locale, 'activeProjects')}</h3>
@@ -119,6 +136,12 @@ export function ProjectLibraryDialog({
             {status}
           </p>
         ) : null}
+
+        <div className="dialog-actions dialog-actions--end">
+          <Button onClick={onClose} size="sm" type="button" variant="ghost">
+            {t(locale, 'close')}
+          </Button>
+        </div>
       </div>
     </Dialog>
   )

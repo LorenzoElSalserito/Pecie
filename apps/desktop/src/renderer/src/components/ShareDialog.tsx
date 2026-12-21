@@ -4,6 +4,8 @@ import { Button, Dialog } from '@pecie/ui'
 import { shareImportModes, shareIncludeModes } from '@pecie/schemas'
 
 import { t } from '../i18n'
+import { savePendingText } from '../hooks/pending-saves'
+import { describeError } from './utils'
 import type { ShareDialogProps, ShareImportModeId, ShareIncludeId, SharePreviewState } from './types'
 
 const includeOptions = Object.keys(shareIncludeModes) as ShareIncludeId[]
@@ -186,6 +188,10 @@ export function ShareDialog({
                 onClick={async () => {
                   setBusy(true)
                   try {
+                    if (!(await savePendingText())) {
+                      setMessages([t(locale, 'pendingTextNotSaved')])
+                      return
+                    }
                     const finalOutputPath = outputPath || buildDefaultOutputPath(workspaceDirectory, project.project.title)
                     const response = await window.pecie.invokeSafe('share:createPackage', {
                       projectPath: project.projectPath,
@@ -199,7 +205,7 @@ export function ShareDialog({
                     })
                     setMessages([t(locale, 'sharePackageCreated'), response.outputPath])
                   } catch (error) {
-                    setMessages([error instanceof Error ? error.message : t(locale, 'sharePackageFailed')])
+                    setMessages([describeError(locale, error, 'sharePackageFailed')])
                   } finally {
                     setBusy(false)
                   }
@@ -344,7 +350,7 @@ export function ShareDialog({
                   setMessages([t(locale, 'sharePackageImported'), response.projectPath])
                   await onImportOpenedProject(response.projectPath)
                 } catch (error) {
-                  setMessages([error instanceof Error ? error.message : t(locale, 'sharePackageFailed')])
+                  setMessages([describeError(locale, error, 'sharePackageFailed')])
                 } finally {
                   setBusy(false)
                 }
@@ -366,6 +372,12 @@ export function ShareDialog({
             </ul>
           </section>
         ) : null}
+
+        <div className="dialog-actions dialog-actions--end">
+          <Button onClick={onClose} size="sm" type="button" variant="ghost">
+            {t(locale, 'close')}
+          </Button>
+        </div>
       </div>
     </Dialog>
   )

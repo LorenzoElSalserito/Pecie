@@ -1,22 +1,23 @@
+/* Notices sit under the header, clear of the status line at the foot of the sheet. */
 .toast-viewport {
   position: fixed;
-  right: 1rem;
-  bottom: 1rem;
+  top: 4.5rem;
+  right: var(--pecie-space-lg);
   z-index: 80;
   display: grid;
-  gap: 0.75rem;
+  gap: var(--pecie-space-md);
   width: min(24rem, calc(100vw - 2rem));
 }
 
 .toast {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.75rem;
+  gap: var(--pecie-space-md);
   align-items: start;
-  padding: 0.95rem 1rem;
+  padding: var(--pecie-space-lg) var(--pecie-space-lg);
   border: 1px solid var(--pecie-color-borderSubtle);
   border-radius: var(--pecie-radius-lg);
-  background: color-mix(in srgb, var(--pecie-color-surface) 96%, transparent);
+  background: var(--pecie-color-surface);
   box-shadow: var(--pecie-shadow-md);
   color: var(--pecie-color-text);
   font-family: var(--pecie-font-ui);

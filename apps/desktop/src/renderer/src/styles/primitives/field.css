@@ -1,7 +1,7 @@
 .field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.8rem;
+  gap: var(--pecie-space-md);
   align-items: start;
 }
 
@@ -11,11 +11,11 @@
 
 .field {
   display: grid;
-  gap: 0.28rem;
+  gap: var(--pecie-space-xs);
 }
 
 .field--compact {
-  gap: 0.5rem;
+  gap: var(--pecie-space-sm);
 }
 
 .field span {
@@ -29,19 +29,21 @@
 .field select,
 .field textarea {
   min-height: 2.55rem;
-  padding: 0.6rem 0.72rem;
+  padding: var(--pecie-space-sm) var(--pecie-space-md);
   border: 1px solid var(--pecie-color-border);
   border-radius: var(--pecie-radius-md);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 22%, transparent), transparent 52%),
-    color-mix(in srgb, var(--pecie-color-background) 96%, white 4%);
+  background: var(--pecie-color-background);
   color: var(--pecie-color-text);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 24%, transparent);
   transition:
     border-color var(--pecie-transition-fast),
-    box-shadow var(--pecie-transition-fast),
-    background var(--pecie-transition-fast),
-    transform var(--pecie-transition-fast);
+    box-shadow var(--pecie-transition-fast);
+}
+
+/* Single-line values and choices are interface text; a textarea holds prose and keeps the body font. */
+.field input,
+.field select {
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-compact-size);
 }
 
 .field input::placeholder,
@@ -58,9 +60,8 @@
 .field input:focus,
 .field select:focus,
 .field textarea:focus {
-  border-color: color-mix(in srgb, var(--pecie-color-focus) 44%, var(--pecie-color-border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pecie-color-focus) 14%, transparent);
-  transform: translateY(-1px);
+  border-color: var(--pecie-color-focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pecie-color-focus) 18%, transparent);
 }
 
 .field textarea {
@@ -79,9 +80,7 @@
   box-sizing: border-box;
   position: relative;
   z-index: 1;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 22%, transparent), transparent 52%),
-    color-mix(in srgb, var(--pecie-color-background) 96%, white 4%);
+  background: var(--pecie-color-background);
 }
 
 .field-input-shell__placeholder {
@@ -89,7 +88,7 @@
   inset: 0;
   display: flex;
   align-items: center;
-  padding: 0.6rem 0.72rem;
+  padding: var(--pecie-space-sm) var(--pecie-space-md);
   color: var(--pecie-color-textSubtle);
   pointer-events: none;
   z-index: 2;
@@ -105,12 +104,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--pecie-space-md);
 }
 
 .template-preview {
   margin: 0;
-  padding: 1rem;
+  padding: var(--pecie-space-lg);
   overflow: auto;
   border: 1px solid var(--pecie-color-borderSubtle);
   border-radius: var(--pecie-radius-md);
@@ -124,7 +123,7 @@
 .field-with-action {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.6rem;
+  gap: var(--pecie-space-sm);
   align-items: center;
 }
 
@@ -135,20 +134,20 @@
 .checkbox-field {
   display: inline-flex;
   align-items: start;
-  gap: 0.7rem;
+  gap: var(--pecie-space-md);
   color: var(--pecie-color-textMuted);
   font-family: var(--pecie-font-ui);
   font-size: var(--pecie-small-size);
 }
 
 .checkbox-field input {
-  margin-top: 0.2rem;
+  margin-top: var(--pecie-space-xs);
 }
 
 /* ── Hero input style ── */
 .field .field-input-shell .field-input--hero {
   font-size: 1.15rem;
-  padding: 0.78rem 0.85rem;
+  padding: var(--pecie-space-md) var(--pecie-space-md);
 }
 
 @media (max-width: 900px) {

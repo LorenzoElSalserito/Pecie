@@ -1,4 +1,4 @@
-import type { ExportFormat, PreviewMode } from './generated/types.generated'
+import type { ExportFormat } from './generated/types.generated'
 
 export const previewModes = {
   'ultra-performance': {
@@ -61,8 +61,4 @@ export const previewCapabilities: Record<
   tei: { paginated: false, previewKind: 'text', supportsPageMarkers: false },
   md: { paginated: false, previewKind: 'text', supportsPageMarkers: false },
   txt: { paginated: false, previewKind: 'text', supportsPageMarkers: false }
-}
-
-export function arePageMarkersAvailable(mode: PreviewMode): true {
-  return previewModes[mode].pageMarkersEnabled
 }

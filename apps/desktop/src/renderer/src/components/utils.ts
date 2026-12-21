@@ -1,10 +1,15 @@
 import type * as Monaco from 'monaco-editor'
 
+import { applyFont, applyParagraphStyle, applyWordStyle, closestLanguage, createInitialDocumentBody, defaultExportProfileName, formatLabel, projectTemplateText, slugify, stripTextMarks } from '@pecie/domain'
 import type {
   AppSettings,
   BinderNode,
-  SupportedLocale
+  ProjectHealthProblem,
+  SupportedLocale,
+  TemplatePackStructure,
+  UserErrorCode
 } from '@pecie/schemas'
+import { readUserError } from '@pecie/schemas'
 
 import { t } from '../i18n'
 import type {
@@ -14,15 +19,6 @@ import type {
   TemplateId,
   VisibleBinderNode
 } from './types'
-
-export function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-}
 
 export function buildExportFilePath(params: {
   directory: string
@@ -72,6 +68,108 @@ export function stringAccentColor(value: string): string {
 
   const hue = Math.abs(hash) % 360
   return `hsl(${hue} 58% 52%)`
+}
+
+/** Says that a template pack was added to the open project, so its text styles may have changed. */
+export const PROJECT_PACKS_EVENT = 'pecie:project-packs'
+/** Sent when the installed template packs change. */
+export const INSTALLED_PACKS_EVENT = 'pecie:installed-packs'
+
+/** Name and description of a pack's project structure, in the reader's language when the pack has it. */
+export function structureText(structure: TemplatePackStructure, locale: SupportedLocale): { name: string; description: string } {
+  const language = closestLanguage(structure.texts.map((text) => text.language), locale)
+  return structure.texts.find((text) => text.language === language) ?? { name: structure.id, description: '' }
+}
+
+/** Asks the editor to take the keyboard: sent by the binder when Enter is pressed on an open page. */
+export const FOCUS_EDITOR_EVENT = 'pecie:focus-editor'
+
+/** Workflow states a page moves through; other values written by hand are kept and shown as they are. */
+export const DOCUMENT_STATUSES = ['draft', 'in-progress', 'needs-review', 'final'] as const
+
+const STATUS_KEYS: Record<(typeof DOCUMENT_STATUSES)[number], string> = {
+  draft: 'documentStatusDraft',
+  'in-progress': 'documentStatusInProgress',
+  'needs-review': 'documentStatusNeedsReview',
+  final: 'documentStatusFinal'
+}
+
+export function documentStatusLabel(locale: SupportedLocale, status: string): string {
+  const key = STATUS_KEYS[status as keyof typeof STATUS_KEYS]
+  return key ? t(locale, key) : status
+}
+
+/** Titles a Markdown body links to with `[[Title]]` or `[[Title|shown text]]`, lower-cased. */
+export function wikiLinkTargets(markdown: string): Set<string> {
+  const targets = new Set<string>()
+  for (const match of markdown.matchAll(/\[\[([^\]|\n]+)(?:\|[^\]\n]*)?\]\]/g)) {
+    targets.add(match[1].trim().toLocaleLowerCase())
+  }
+  return targets
+}
+
+export type Backlinks = {
+  /** Pages whose text links here with `[[Title]]`. */
+  pages: Array<{ nodeId: string; title: string }>
+  /** Research notes linked to this page from the Research view. */
+  notes: Array<{ noteId: string; title: string; relation: string }>
+}
+
+/** Everything that points at one page: text links from other pages and research notes. */
+export function computeBacklinks(
+  target: { documentId: string; title: string },
+  pages: Array<{ nodeId: string; documentId: string; title: string; body: string }>,
+  links: Array<{ sourceType: string; sourceId: string; targetType: string; targetId: string; relation: string }>,
+  notes: Array<{ id: string; title: string }>
+): Backlinks {
+  const title = target.title.trim().toLocaleLowerCase()
+  const noteTitles = new Map(notes.map((note) => [note.id, note.title]))
+  return {
+    pages: title
+      ? pages
+          .filter((page) => page.documentId !== target.documentId && wikiLinkTargets(page.body).has(title))
+          .map((page) => ({ nodeId: page.nodeId, title: page.title }))
+      : [],
+    notes: links
+      .filter((link) => link.targetType === 'binder-document' && link.targetId === target.documentId && link.sourceType === 'note')
+      .flatMap((link) => {
+        const noteTitle = noteTitles.get(link.sourceId)
+        return noteTitle ? [{ noteId: link.sourceId, title: noteTitle, relation: link.relation }] : []
+      })
+  }
+}
+
+/** Moves the editor to a line (1-based) of the open page: sent by the document outline. */
+export const REVEAL_EDITOR_LINE_EVENT = 'pecie:reveal-editor-line'
+
+export type OutlineHeading = { level: number; text: string; line: number }
+
+/** ATX headings of a Markdown body with their 1-based line, skipping fenced code blocks. */
+export function extractDocumentOutline(markdown: string): OutlineHeading[] {
+  const headings: OutlineHeading[] = []
+  let fence: string | null = null
+  markdown.split('\n').forEach((rawLine, index) => {
+    const line = rawLine.replace(/\r$/, '')
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+    if (fenceMatch) {
+      if (fence === null) fence = fenceMatch[1][0]
+      else if (fenceMatch[1][0] === fence) fence = null
+      return
+    }
+    if (fence !== null) return
+    const heading = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line)
+    if (heading) {
+      const text = heading[2].replace(/[*_`~]/g, '').trim()
+      if (text) headings.push({ level: heading[1].length, text, line: index + 1 })
+    }
+  })
+  return headings
+}
+
+/** Browsing the binder with the arrow keys opens each page but leaves the keyboard in the tree. */
+export function isBrowsingBinderByKeyboard(): boolean {
+  const active = document.activeElement
+  return active instanceof HTMLElement && Boolean(active.closest('[role="tree"][data-navigation="keyboard"]'))
 }
 
 export function flattenVisibleNodes(nodes: BinderNode[], rootId: string, expandedFolderIds: Set<string>): VisibleBinderNode[] {
@@ -181,26 +279,13 @@ export function getInsertionOptions(
   return options
 }
 
-export function getTemplatePreview(title: string, template: BinderTemplateId): string {
-  const safeTitle = title.trim() || 'Untitled'
-
-  if (template === 'chapter') {
-    return `# ${safeTitle}\n\n## Obiettivo\n\n## Sviluppo\n\n## Chiusura\n`
-  }
-
-  if (template === 'notes') {
-    return `# ${safeTitle}\n\n- Punto chiave\n- Fonte\n- Da approfondire\n`
-  }
-
-  if (template === 'scene') {
-    return `# ${safeTitle}\n\n## Contesto\n\n## Azione\n\n## Esito\n`
-  }
-
-  return `# ${safeTitle}\n`
+/** The text a new page starts with, in the language of the project, which is the one Pecie writes it in. */
+export function getTemplatePreview(title: string, template: BinderTemplateId, language: string): string {
+  return createInitialDocumentBody(title.trim() || projectTemplateText(language).newDocument, template, language)
 }
 
 export function getWordCount(value: string): number {
-  return value.trim() ? value.trim().split(/\s+/).length : 0
+  return stripTextMarks(value).split(/\s+/).filter(Boolean).length
 }
 
 export function isSupportNoteNode(node: Pick<BinderNode, 'type' | 'path'> | null | undefined): boolean {
@@ -315,6 +400,100 @@ export function prependLines(
     .join('\n')
 
   replaceEditorSelection(editor, text, 0, text.length)
+}
+
+/**
+ * Gives the selected text a font of the catalog (`null` gives it back the default font). The new
+ * text stays selected, so choosing another font replaces this one.
+ */
+export function applyFontToSelection(editor: Monaco.editor.IStandaloneCodeEditor, fontId: string | null, placeholder: string): void {
+  const model = editor.getModel()
+  const selection = editor.getSelection()
+  if (!model || !selection) {
+    return
+  }
+  const selectedText = model.getValueInRange(selection)
+  if (!selectedText && !fontId) {
+    return
+  }
+  const text = applyFont(selectedText || placeholder, fontId)
+  replaceEditorSelection(editor, text, 0, text.length)
+}
+
+/** List marks, headings and quotation marks stay outside the words that get a style. */
+const LINE_MARKS = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6}|>)\s+)+/
+
+/**
+ * Gives a named style to the selection: a paragraph style to the whole paragraphs it touches, a text style to its
+ * words. `null` takes away the style of the words, or else of the paragraph, at the cursor.
+ */
+export function applyTextStyleToSelection(
+  editor: Monaco.editor.IStandaloneCodeEditor,
+  style: { id: string; kind: 'paragraph' | 'text' } | null,
+  placeholder: string
+): void {
+  const model = editor.getModel()
+  const selection = editor.getSelection()
+  if (!model || !selection) {
+    return
+  }
+  const first = selection.startLineNumber
+  // A selection that ends at the beginning of a line does not touch that line.
+  const last = selection.endLineNumber > first && selection.endColumn === 1 ? selection.endLineNumber - 1 : selection.endLineNumber
+  const change = (range: Monaco.IRange, text: string, next: Monaco.IRange): void => {
+    editor.pushUndoStop()
+    editor.executeEdits('pecie-text-style', [{ range, text, forceMoveMarkers: true }])
+    editor.setSelection(next)
+    editor.revealRangeInCenterIfOutsideViewport(next)
+    editor.pushUndoStop()
+    editor.focus()
+  }
+
+  if (style?.kind !== 'paragraph') {
+    const lines: string[] = []
+    const changed: { number: number; start: number; end: number }[] = []
+    for (let number = first; number <= last; number += 1) {
+      const line = model.getLineContent(number)
+      const start = number === first ? selection.startColumn - 1 : 0
+      const end = number === selection.endLineNumber ? selection.endColumn - 1 : line.length
+      const from = first === last ? start : Math.max(start, LINE_MARKS.exec(line)?.[0].length ?? 0)
+      const words =
+        first !== last && line.slice(from, end).trim() === ''
+          ? undefined
+          : applyWordStyle(line, from, Math.max(from, end), style?.id ?? null, placeholder)
+      lines.push(words ? line.slice(0, words.start) + words.text + line.slice(words.end) : line)
+      if (words) changed.push({ number, start: words.selectionStart + 1, end: words.selectionEnd + 1 })
+    }
+    const from = changed[0]
+    const to = changed.at(-1)
+    if (from && to) {
+      change({ startLineNumber: first, startColumn: 1, endLineNumber: last, endColumn: model.getLineMaxColumn(last) }, lines.join('\n'), {
+        startLineNumber: from.number,
+        startColumn: from.start,
+        endLineNumber: to.number,
+        endColumn: to.end
+      })
+      return
+    }
+    if (style) {
+      return
+    }
+  }
+
+  const { firstLine, lastLine, lines, cursorLine } = applyParagraphStyle(model.getLinesContent().join('\n'), first - 1, last - 1, style?.id ?? null)
+  const range = { startLineNumber: firstLine + 1, startColumn: 1, endLineNumber: lastLine + 1, endColumn: model.getLineMaxColumn(lastLine + 1) }
+  const text = lines.join('\n')
+  if (text === model.getValueInRange(range, 1)) {
+    editor.focus()
+    return
+  }
+  const cursor = { lineNumber: firstLine + 1 + cursorLine, column: (lines[cursorLine]?.length ?? 0) + 1 }
+  change(range, text, {
+    startLineNumber: cursor.lineNumber,
+    startColumn: cursor.column,
+    endLineNumber: cursor.lineNumber,
+    endColumn: cursor.column
+  })
 }
 
 export function applyMarkdownFormat(
@@ -504,30 +683,95 @@ export function createToast(message: string, tone: 'success' | 'info' | 'error' 
   }
 }
 
-export function formatRelativeTime(isoDate: string, locale: SupportedLocale): string {
-  const now = Date.now()
-  const then = new Date(isoDate).getTime()
-  const diffMs = now - then
-
-  if (Number.isNaN(diffMs) || diffMs < 0) return ''
-
-  const seconds = Math.floor(diffMs / 1000)
-  const minutes = Math.floor(seconds / 60)
-  const hours = Math.floor(minutes / 60)
-  const days = Math.floor(hours / 24)
-
-  if (seconds < 60) return t(locale, 'timeJustNow')
-  if (minutes < 60) return t(locale, 'timeMinutesAgo', { count: String(minutes) })
-  if (hours < 24) return t(locale, 'timeHoursAgo', { count: String(hours) })
-  if (days < 7) return t(locale, 'timeDaysAgo', { count: String(days) })
-
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(isoDate))
-}
-
 export function formatSessionDuration(startMs: number): string {
   const elapsed = Math.floor((Date.now() - startMs) / 1000)
   const hours = Math.floor(elapsed / 3600)
   const minutes = Math.floor((elapsed % 3600) / 60)
   if (hours > 0) return `${hours}h ${minutes}m`
   return `${minutes}m`
+}
+
+/** The dictionary key that explains each project health problem in plain words. */
+export const PROJECT_PROBLEM_KEYS: Record<ProjectHealthProblem, string> = {
+  'manifest-missing': 'recoveryProblemManifestMissing',
+  'manifest-invalid': 'recoveryProblemManifestInvalid',
+  'project-missing': 'recoveryProblemProjectMissing',
+  'project-invalid': 'recoveryProblemProjectInvalid',
+  'binder-missing': 'recoveryProblemBinderMissing',
+  'binder-invalid': 'recoveryProblemBinderInvalid'
+}
+
+/** The dictionary key of each error the main process reports with a code. */
+const USER_ERROR_KEYS: Record<UserErrorCode, string> = {
+  'project-exists': 'errorProjectExists',
+  'project-structure-unavailable': 'errorProjectStructureUnavailable',
+  'policy-publishers': 'policyPublishersFixed',
+  'project-extension-required': 'errorProjectExtensionRequired',
+  'node-folder-only': 'errorNodeFolderOnly',
+  'transfer-notes-only': 'errorTransferNotesOnly',
+  'document-not-found': 'errorDocumentNotFound',
+  'node-not-found': 'errorNodeNotFound',
+  'root-immovable': 'errorRootImmovable',
+  'root-undeletable': 'errorRootUndeletable',
+  'move-into-descendant': 'errorMoveIntoDescendant',
+  'milestone-no-changes': 'errorMilestoneNoChanges',
+  'export-no-documents': 'errorExportNoDocuments',
+  'export-failed': 'errorExportFailed',
+  'export-template-error': 'errorExportTemplate',
+  'export-outside-folder': 'errorExportOutsideFolder',
+  'export-profile-invalid': 'errorExportProfileInvalid',
+  'citation-profile-invalid': 'errorCitationProfileInvalid',
+  'export-component-missing': 'errorExportComponentMissing',
+  'privacy-needs-project': 'errorPrivacyNeedsProject',
+  'image-format': 'errorImageFormat',
+  'image-not-file': 'errorImageNotFile',
+  'image-too-large': 'errorImageTooLarge',
+  'saved-search-invalid': 'errorSavedSearchInvalid',
+  'tag-invalid': 'errorTagInvalid',
+  'tag-exists': 'errorTagExists',
+  'reset-confirmation-mismatch': 'errorResetConfirmationMismatch',
+  'plugin-not-found': 'errorPluginNotFound',
+  'research-item-not-found': 'errorResearchItemNotFound'
+}
+
+/**
+ * What to tell the reader about a failure: the sentence for the error's code in their language, or
+ * the given fallback when the error carries no code (its technical text goes to the logs, not here).
+ */
+export function describeError(locale: SupportedLocale, error: unknown, fallbackKey: string): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  const coded = readUserError(message)
+  if (coded) return t(locale, USER_ERROR_KEYS[coded.code], coded.params)
+  // Errors raised here in the interface are already written for the reader; those from the main
+  // process without a code are technical.
+  return message && !message.startsWith('Error invoking remote method') ? message : t(locale, fallbackKey)
+}
+
+/** A line of an export log, with any coded error in it turned into the reader's language. */
+export function localizeLogLine(locale: SupportedLocale, line: string): string {
+  const coded = readUserError(line)
+  return coded ? t(locale, USER_ERROR_KEYS[coded.code], coded.params) : line
+}
+
+/** The name of an export profile; the ones Pecie creates are named in the reader's language. */
+export function exportProfileLabel(locale: SupportedLocale, profile: { id: string; label: string }): string {
+  const known = defaultExportProfileName(profile)
+  if (!known) return profile.label
+  const format =
+    known.variant === 'markdown-pdf'
+      ? t(locale, 'exportFormatMarkdownPdf')
+      : known.variant === 'txt'
+        ? t(locale, 'exportFormatPlainText')
+        : formatLabel(known.variant)
+  return `${t(locale, `template_${known.template}`)} - ${format}`
+}
+
+/** The name of a citation profile; the one Pecie creates is named in the reader's language. */
+export const citationProfileLabel = (locale: SupportedLocale, profile: { label: string }): string =>
+  profile.label === 'Default citation profile' ? t(locale, 'citationProfileDefaultName') : profile.label
+
+/** A version's name in the timeline; one saved without a name (or with the old placeholder) gets a translated one. */
+export function timelineEventLabel(locale: SupportedLocale, label: string): string {
+  const name = label.trim()
+  return name && name !== 'Versione senza etichetta' ? name : t(locale, 'timelineUntitledVersion')
 }

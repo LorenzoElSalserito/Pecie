@@ -40,8 +40,10 @@ describe('desktop accessibility regressions', () => {
     const binderPanel = await readRepoFile('apps/desktop/src/renderer/src/components/BinderPanel.tsx')
 
     expect(binderPanel).toContain("aria-label={collapsed ? t(locale, 'newNode') : undefined}")
-    expect(binderPanel).toContain("aria-label={t(locale, 'moveUp')}")
-    expect(binderPanel).toContain("aria-label={t(locale, 'moveDown')}")
+    // The move buttons are drawn from one list: each takes its label from its dictionary key.
+    expect(binderPanel).toContain("['up', 'moveUp', 'arrow-up'")
+    expect(binderPanel).toContain("['down', 'moveDown', 'arrow-down'")
+    expect(binderPanel).toContain('aria-label={t(locale, labelKey)}')
     expect(binderPanel).toContain("aria-label={t(locale, 'deleteNode')}")
     expect(binderPanel).not.toContain('role="tree" tabIndex={0}')
   })

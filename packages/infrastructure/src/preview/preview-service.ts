@@ -4,14 +4,15 @@ import {
   type ExportProfile,
   type GetPageBreaksRequest,
   type GetPageBreaksResponse,
+  previewCapabilities,
   type PreviewMode,
+  previewModes,
   type PreviewProfileBinding,
   type RenderAccurateRequest,
   type RenderAccurateResponse,
   type RenderFastRequest,
   type RenderFastResponse,
-  previewCapabilities,
-  previewModes,
+  UserFacingError,
   validateBinderDocument,
   validateExportProfile,
   validateManifest,
@@ -154,7 +155,7 @@ export class PreviewService {
     )
 
     if (!documentNode?.path) {
-      throw new Error(`Documento non trovato per preview engine: ${documentId}.`)
+      throw new UserFacingError('document-not-found', {}, documentId)
     }
 
     const resolvedProfileId = profileId?.trim() || manifest.defaultExportProfile

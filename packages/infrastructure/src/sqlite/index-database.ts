@@ -57,13 +57,17 @@ function withDatabase<T>(databasePath: string, action: (database: BetterSqlite3D
   }
 }
 
-function toFtsQuery(query: string): string {
+/**
+ * Each word becomes a quoted prefix phrase. Unquoted, a dash or a keyword such as NOT would be read
+ * as FTS5 syntax: "tide-tables" failed the whole search instead of matching the file.
+ */
+export function toFtsQuery(query: string): string {
   return query
     .trim()
     .split(/\s+/)
     .map((token) => token.replace(/[^\p{L}\p{N}_-]+/gu, '').trim())
-    .filter(Boolean)
-    .map((token) => `${token}*`)
+    .filter((token) => /[\p{L}\p{N}]/u.test(token))
+    .map((token) => `"${token}"*`)
     .join(' ')
 }
 

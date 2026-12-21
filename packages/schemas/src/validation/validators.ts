@@ -226,6 +226,12 @@ export function validateExportProfile(value: unknown): ExportProfile {
   if (value.theme !== undefined) {
     assertString(value.theme, 'theme', schemaName)
   }
+  if (value.pageLayout !== undefined) {
+    assertString(value.pageLayout, 'pageLayout', schemaName)
+    if (value.format !== 'pdf' || value.engine !== 'weasyprint' || value.template !== undefined) {
+      throw new SchemaValidationError(schemaName, 'Field "pageLayout" needs a PDF made with weasyprint and no template')
+    }
+  }
   if (value.citationProfile !== undefined) {
     assertString(value.citationProfile, 'citationProfile', schemaName)
   }
@@ -626,7 +632,10 @@ export function validateResearchNote(value: unknown): ResearchNoteRecord {
   }
   assertString(value.createdAt, 'createdAt', schemaName)
   assertString(value.updatedAt, 'updatedAt', schemaName)
-  assertString(value.body, 'body', schemaName)
+  // A note can be just a title: its body may be empty.
+  if (typeof value.body !== 'string') {
+    throw new SchemaValidationError(schemaName, 'Field "body" must be a string')
+  }
   return value as unknown as ResearchNoteRecord
 }
 

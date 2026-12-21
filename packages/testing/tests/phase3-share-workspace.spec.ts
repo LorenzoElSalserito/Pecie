@@ -46,7 +46,7 @@ async function launchDesktop(): Promise<{
   const homeDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-e2e-share-'))
   const workspaceDirectory = await seedSettings(homeDirectory)
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: {
       ...process.env,
       ELECTRON_DISABLE_SANDBOX: '1',
@@ -123,6 +123,8 @@ test.describe('FASE 3 Share Workspace', () => {
       await expect(shareDialog.getByText('Share package created.')).toBeVisible()
       await expect(shareDialog.getByRole('listitem').filter({ hasText: packagePath })).toBeVisible()
       await access(packagePath)
+      await shareDialog.getByRole('button', { name: 'Close' }).click()
+      await expect(shareDialog).toBeHidden()
     } finally {
       await electronApp.close()
       await rm(homeDirectory, { recursive: true, force: true })

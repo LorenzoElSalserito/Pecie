@@ -5,20 +5,12 @@ import type {
   ProjectMetadata,
   SupportedLocale
 } from '@pecie/schemas'
+import { slugify } from '@pecie/domain'
 
 export type NormalizedProjectMetadata = ProjectMetadata & {
   authors: ProjectContributor[]
   authorshipStats: ProjectAuthorshipStat[]
   primaryAuthorId?: string
-}
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
 }
 
 function contributorFingerprint(input: {

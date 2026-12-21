@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -110,6 +110,35 @@ describe('AppSettingsService', () => {
     })
   })
 
+  it('describes recent projects with title and last opening, and flags the ones that vanished', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pecie-app-settings-'))
+    cleanupPaths.push(root)
+    const service = new AppSettingsService(path.join(root, 'user-data'), path.join(root, 'documents'), 'en-US')
+    const present = path.join(root, 'workspace', 'novel.pe')
+    const missing = path.join(root, 'workspace', 'gone.pe')
+    await mkdir(present, { recursive: true })
+    await writeFile(path.join(present, 'manifest.json'), JSON.stringify({ title: 'The Novel' }), 'utf8')
+
+    await service.rememberProject(missing)
+    await service.rememberProject(present)
+    const bootstrap = await service.bootstrap()
+
+    expect(bootstrap.settings.recentProjectPaths).toEqual([present, missing])
+    expect(bootstrap.recentProjects).toEqual([
+      { projectPath: present, available: true, title: 'The Novel', lastOpenedAt: expect.any(String) },
+      { projectPath: missing, available: false, lastOpenedAt: expect.any(String) }
+    ])
+    expect(Number.isNaN(Date.parse(bootstrap.recentProjects[0].lastOpenedAt ?? ''))).toBe(false)
+
+    // A damaged project keeps its place and stays openable, without a title.
+    await rm(path.join(present, 'manifest.json'))
+    expect((await service.bootstrap()).recentProjects[0]).toEqual({ projectPath: present, available: true, title: undefined, lastOpenedAt: expect.any(String) })
+
+    // Forgetting a project from the list also drops its opening time.
+    const saved = await service.saveSettings({ settings: { ...bootstrap.settings, recentProjectPaths: [present] } })
+    expect(Object.keys(saved.settings.recentProjectOpenedAt ?? {})).toEqual([present])
+  })
+
   it('defaults expert mode to false and persists explicit opt-in', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'pecie-app-settings-expert-mode-'))
     cleanupPaths.push(root)
@@ -162,5 +191,17 @@ describe('AppSettingsService', () => {
     })
 
     expect(fallbackResponse.settings.uiZoom).toBe(100)
+  })
+
+  it('starts in the system language when Pecie speaks it, in English otherwise', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pecie-app-settings-locale-'))
+    cleanupPaths.push(root)
+    const polish = new AppSettingsService(path.join(root, 'pl'), path.join(root, 'documents'), 'pl-PL')
+    expect((await polish.bootstrap()).settings.locale).toBe('pl-PL')
+    expect(await polish.getLocale()).toBe('pl-PL')
+    const dutch = new AppSettingsService(path.join(root, 'nl'), path.join(root, 'documents'), 'nl')
+    expect((await dutch.bootstrap()).settings.locale).toBe('nl-NL')
+    const japanese = new AppSettingsService(path.join(root, 'ja'), path.join(root, 'documents'), 'ja-JP')
+    expect((await japanese.bootstrap()).settings.locale).toBe('en-US')
   })
 })

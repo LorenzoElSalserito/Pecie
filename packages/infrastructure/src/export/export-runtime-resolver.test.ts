@@ -111,7 +111,7 @@ describe('ExportRuntimeResolver', () => {
         capabilityId: 'weasyprint',
         allowSystemFallback: true
       })
-    ).rejects.toThrow(/capability non disponibile/)
+    ).rejects.toThrow(/export-component-missing/)
   })
 
   it('fails instead of returning an unchecked command name when system fallback is unavailable', async () => {
@@ -125,6 +125,6 @@ describe('ExportRuntimeResolver', () => {
         capabilityId: 'pandoc',
         allowSystemFallback: true
       })
-    ).rejects.toThrow(/capability non disponibile/)
+    ).rejects.toThrow(/export-component-missing/)
   })
 })

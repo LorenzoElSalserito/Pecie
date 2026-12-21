@@ -30,10 +30,35 @@ export function parseVisualBlocks(markdown: string): VisualBlockViewModel[] {
   return blocks
 }
 
-export function renderVisualBlockToSvg(block: VisualBlockViewModel): string {
+/** The words a visual block shows: its caption and the notice for a chart that cannot be drawn. */
+export type VisualBlockText = {
+  chart: string
+  mindMap: string
+  diagram: string
+  invalidChartTitle: string
+  invalidChartHint: string
+}
+
+const VISUAL_BLOCK_TEXT: Record<string, VisualBlockText> = {
+  it: { chart: 'Grafico', mindMap: 'Mappa mentale', diagram: 'Diagramma', invalidChartTitle: 'Grafico non valido', invalidChartHint: 'Controlla JSON, tipo di grafico, assi e dati.' },
+  en: { chart: 'Chart', mindMap: 'Mind map', diagram: 'Diagram', invalidChartTitle: 'Chart cannot be drawn', invalidChartHint: 'Check the JSON, chart type, axes and data.' },
+  de: { chart: 'Diagramm', mindMap: 'Mindmap', diagram: 'Ablaufdiagramm', invalidChartTitle: 'Diagramm kann nicht gezeichnet werden', invalidChartHint: 'Prüfen Sie JSON, Diagrammtyp, Achsen und Daten.' },
+  es: { chart: 'Gráfico', mindMap: 'Mapa mental', diagram: 'Diagrama', invalidChartTitle: 'No se puede dibujar el gráfico', invalidChartHint: 'Revisa el JSON, el tipo de gráfico, los ejes y los datos.' },
+  fr: { chart: 'Graphique', mindMap: 'Carte mentale', diagram: 'Diagramme', invalidChartTitle: 'Graphique impossible à dessiner', invalidChartHint: 'Vérifiez le JSON, le type de graphique, les axes et les données.' },
+  nl: { chart: 'Grafiek', mindMap: 'Mindmap', diagram: 'Diagram', invalidChartTitle: 'Grafiek kan niet worden getekend', invalidChartHint: 'Controleer de JSON, het grafiektype, de assen en de gegevens.' },
+  pl: { chart: 'Wykres', mindMap: 'Mapa myśli', diagram: 'Diagram', invalidChartTitle: 'Nie można narysować wykresu', invalidChartHint: 'Sprawdź JSON, typ wykresu, osie i dane.' },
+  pt: { chart: 'Gráfico', mindMap: 'Mapa mental', diagram: 'Diagrama', invalidChartTitle: 'Não é possível desenhar o gráfico', invalidChartHint: 'Verifique o JSON, o tipo de gráfico, os eixos e os dados.' }
+}
+
+/** The visual block words for a language tag such as `it-IT` or `pt`; English when the language is unknown. */
+export function visualBlockText(language: string): VisualBlockText {
+  return VISUAL_BLOCK_TEXT[language.slice(0, 2).toLowerCase()] ?? VISUAL_BLOCK_TEXT.en
+}
+
+export function renderVisualBlockToSvg(block: VisualBlockViewModel, text: VisualBlockText = VISUAL_BLOCK_TEXT.en): string {
   switch (block.kind) {
     case 'chart':
-      return renderChartSvg(block.chart)
+      return renderChartSvg(block.chart, text)
     case 'markmap':
       return renderMarkmapSvg(block.source)
     case 'mermaid':
@@ -41,16 +66,16 @@ export function renderVisualBlockToSvg(block: VisualBlockViewModel): string {
   }
 }
 
-export function visualBlockToHtml(block: VisualBlockViewModel, index: number): string {
-  const svg = renderVisualBlockToSvg(block)
-  const label = visualBlockLabel(block.kind, index)
+export function visualBlockToHtml(block: VisualBlockViewModel, index: number, text: VisualBlockText = VISUAL_BLOCK_TEXT.en): string {
+  const svg = renderVisualBlockToSvg(block, text)
+  const label = visualBlockLabel(block.kind, index, text)
   return `<figure class="visual-block visual-block--${block.kind}" data-visual-block-kind="${block.kind}">
 ${svg}
 <figcaption>${escapeHtml(label)}</figcaption>
 </figure>`
 }
 
-export function renderVisualBlocksInMarkdown(markdown: string): string {
+export function renderVisualBlocksInMarkdown(markdown: string, text: VisualBlockText = VISUAL_BLOCK_TEXT.en): string {
   let index = 0
   return markdown.replace(fencedBlockPattern, (fullMatch, rawFence: string, source: string) => {
     const fence = rawFence.trim().toLowerCase()
@@ -60,13 +85,14 @@ export function renderVisualBlocksInMarkdown(markdown: string): string {
 
     index += 1
     const block = fence === 'chart' ? parseChartBlock(source) : { kind: fence, source, diagnostics: [] }
-    return visualBlockToHtml(block as VisualBlockViewModel, index)
+    return visualBlockToHtml(block as VisualBlockViewModel, index, text)
   })
 }
 
 export function replaceVisualBlocksWithImages(
   markdown: string,
-  writeImage: (block: VisualBlockViewModel, index: number, svg: string) => string
+  writeImage: (block: VisualBlockViewModel, index: number, svg: string) => string,
+  text: VisualBlockText = VISUAL_BLOCK_TEXT.en
 ): string {
   let index = 0
   return markdown.replace(fencedBlockPattern, (fullMatch, rawFence: string, source: string) => {
@@ -78,9 +104,9 @@ export function replaceVisualBlocksWithImages(
     index += 1
     const block = fence === 'chart' ? parseChartBlock(source) : { kind: fence, source, diagnostics: [] }
     const viewModel = block as VisualBlockViewModel
-    const svg = renderVisualBlockToSvg(viewModel)
+    const svg = renderVisualBlockToSvg(viewModel, text)
     const imagePath = writeImage(viewModel, index, svg)
-    return `![${visualBlockLabel(viewModel.kind, index)}](${imagePath})`
+    return `![${visualBlockLabel(viewModel.kind, index, text)}](${imagePath})`
   })
 }
 
@@ -113,9 +139,9 @@ function isVisualBlockKind(value: string | undefined): value is VisualBlockKind 
   return value !== undefined && visualFenceKinds.has(value as VisualBlockKind)
 }
 
-function renderChartSvg(chart: ChartBlock | undefined): string {
+function renderChartSvg(chart: ChartBlock | undefined, text: VisualBlockText): string {
   if (!chart) {
-    return renderDiagnosticSvg('Grafico non valido', 'Controlla JSON, tipo grafico, assi e dati.')
+    return renderDiagnosticSvg(text.invalidChartTitle, text.invalidChartHint)
   }
 
   const width = 720
@@ -327,8 +353,8 @@ ${body}
 </svg>`
 }
 
-function visualBlockLabel(kind: VisualBlockKind, index: number): string {
-  const label = kind === 'chart' ? 'Grafico' : kind === 'markmap' ? 'Mappa mentale' : 'Diagramma'
+function visualBlockLabel(kind: VisualBlockKind, index: number, text: VisualBlockText): string {
+  const label = kind === 'chart' ? text.chart : kind === 'markmap' ? text.mindMap : text.diagram
   return `${label} ${index}`
 }
 

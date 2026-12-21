@@ -4,7 +4,7 @@ import { Button, Dialog, Icon } from '@pecie/ui'
 
 import { t } from '../i18n'
 import type { ImageInsertDialogProps } from './types'
-import { formatFileSize } from './utils'
+import { describeError, formatFileSize } from './utils'
 
 const ALLOWED_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif'])
 const MAX_IMAGE_SIZE_BYTES = 50 * 1024 * 1024
@@ -99,7 +99,7 @@ export function ImageInsertDialog({
       reset()
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(describeError(locale, err, 'imageInsertFailed'))
     } finally {
       setBusy(false)
     }

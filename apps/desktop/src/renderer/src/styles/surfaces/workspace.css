@@ -1,42 +1,61 @@
-.panel-chrome h2 {
-  margin: 0;
-  font-family: var(--pecie-font-ui);
-  letter-spacing: -0.025em;
-}
-
-.workspace-binder,
-.workspace-context {
-  border: 1px solid var(--pecie-color-borderSubtle);
-  border-radius: var(--pecie-radius-xl);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 18%, transparent), transparent 48%),
-    color-mix(in srgb, var(--pecie-color-surface) 94%, transparent);
-  box-shadow: var(--pecie-shadow-md);
-}
-
-.panel-chrome {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
+/*
+ * Workspace shell: header row, then binder | editor | inspector.
+ * The editor owns the window. Side panels are flat surfaces separated by a hairline; when the
+ * window is too narrow to keep the editor at reading width, an opened panel becomes a drawer
+ * over the editor (inspector below 1280px, binder below 1024px) instead of squeezing the text.
+ */
 .workspace-shell {
   display: grid;
-  gap: 0.9rem;
-  min-height: 100vh;
-  max-width: 110rem;
-  margin: 0 auto;
-  padding: clamp(0.85rem, 1.8vw, 1.35rem);
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: start;
+  gap: var(--pecie-space-sm);
+  height: 100vh;
+  min-height: 0;
+  padding: var(--pecie-space-sm);
+  overflow: hidden;
 }
 
 .workspace-grid {
+  --rail-width: 3.5rem;
+  --binder-column: clamp(15rem, var(--binder-width, 17.5rem), 28rem);
+  --context-column: clamp(16rem, var(--context-width, 18.75rem), 30rem);
   position: relative;
   z-index: 0;
   display: grid;
-  grid-template-columns: clamp(16rem, var(--binder-width, 17.5rem), 28rem) auto minmax(0, 1fr) auto clamp(17rem, var(--context-width, 18.75rem), 30rem);
-  gap: 0.7rem;
+  grid-template-columns: var(--binder-column) auto minmax(0, 1fr) auto var(--context-column);
+  gap: var(--pecie-space-sm);
   align-items: stretch;
+  min-height: 0;
+}
+
+.workspace-grid--binder-collapsed {
+  grid-template-columns: var(--rail-width) 0 minmax(0, 1fr) auto var(--context-column);
+}
+
+.workspace-grid--context-collapsed {
+  grid-template-columns: var(--binder-column) auto minmax(0, 1fr) 0 var(--rail-width);
+}
+
+.workspace-grid--binder-collapsed.workspace-grid--context-collapsed {
+  grid-template-columns: var(--rail-width) 0 minmax(0, 1fr) 0 var(--rail-width);
+}
+
+.workspace-grid.workspace-grid--focus {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace-grid--focus .workspace-main {
+  grid-column: 1 / -1;
+}
+
+.workspace-grid--focus .editor-surface {
+  overflow-y: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-grid {
+    transition: grid-template-columns var(--pecie-transition-normal);
+  }
 }
 
 .workspace-binder {
@@ -55,121 +74,29 @@
   grid-column: 5;
 }
 
-.workspace-grid--binder-collapsed {
-  grid-template-columns: 4.5rem 0 minmax(0, 1fr) auto clamp(17rem, var(--context-width, 18.75rem), 30rem);
-}
-
-.workspace-grid--context-collapsed {
-  grid-template-columns: clamp(16rem, var(--binder-width, 17.5rem), 28rem) auto minmax(0, 1fr) 0 4.5rem;
-}
-
-.workspace-grid--binder-collapsed.workspace-grid--context-collapsed {
-  grid-template-columns: 4.5rem 0 minmax(0, 1fr) 0 4.5rem;
-}
-
-.workspace-grid.workspace-grid--focus {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .workspace-grid {
-    transition: grid-template-columns 250ms cubic-bezier(0.4, 0, 0.2, 1);
-  }
-}
-
+/* ── Side panels ── */
 .workspace-binder,
 .workspace-context {
   display: grid;
-  align-self: stretch;
-  position: static;
-  z-index: 1;
-  min-width: 0;
-  max-height: none;
-  overflow: hidden;
-  overflow-y: auto;
-  gap: 0.78rem;
-  transition: padding var(--pecie-transition-normal), opacity var(--pecie-transition-fast);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 24%, transparent), transparent 46%),
-    linear-gradient(180deg, color-mix(in srgb, var(--pecie-color-surfaceStrong) 16%, transparent), transparent 22%),
-    color-mix(in srgb, var(--pecie-color-surface) 94%, transparent);
-  border-radius: var(--pecie-radius-xl);
-  border: 1px solid color-mix(in srgb, var(--pecie-color-borderSubtle) 88%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 34%, transparent),
-    0 18px 34px color-mix(in srgb, black 6%, transparent);
-  padding: 0.92rem;
-  backdrop-filter: blur(12px);
-}
-
-.workspace-binder--collapsed,
-.workspace-context--collapsed {
-  width: 4.5rem;
-  min-width: 4.5rem;
-  padding: 0.7rem 0.45rem;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
   align-content: start;
-  grid-auto-rows: min-content;
-  row-gap: 0.55rem;
-  justify-items: center;
-  overflow: hidden;
-}
-
-.panel-chrome {
-  align-items: center;
-  margin-bottom: 0;
-  position: static;
-  padding: 0.12rem 0.1rem 0.72rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--pecie-color-borderSubtle) 72%, transparent);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 26%, transparent), transparent 54%),
-    linear-gradient(180deg, color-mix(in srgb, var(--pecie-color-surfaceStrong) 14%, transparent), transparent 78%),
-    color-mix(in srgb, var(--pecie-color-background) 93%, transparent);
-  backdrop-filter: blur(12px);
-}
-
-.panel-chrome__actions {
-  display: inline-flex;
-  gap: 0.45rem;
-  align-items: center;
-}
-
-.panel-toggle {
-  min-width: 2rem;
-  min-height: 2rem;
-  border: 1px solid var(--pecie-color-borderSubtle);
-  border-radius: var(--pecie-radius-full);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 18%, transparent), transparent 40%),
-    var(--pecie-color-background);
-  color: var(--pecie-color-textMuted);
-  cursor: pointer;
-  transition:
-    background var(--pecie-transition-fast),
-    border-color var(--pecie-transition-fast),
-    color var(--pecie-transition-fast),
-    box-shadow var(--pecie-transition-fast);
-}
-
-.panel-toggle:hover {
-  color: var(--pecie-color-text);
-  border-color: color-mix(in srgb, var(--pecie-color-accent) 24%, var(--pecie-color-border));
-  box-shadow: var(--pecie-shadow-sm);
-}
-
-.panel-toggle[aria-pressed='true'] {
-  color: var(--pecie-color-text);
-  border-color: color-mix(in srgb, var(--pecie-color-accent) 30%, var(--pecie-color-border));
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 20%, transparent), transparent 48%),
-    color-mix(in srgb, var(--pecie-color-accent) 10%, var(--pecie-color-background));
-}
-
-.panel-chrome h2 {
-  font-size: 1.05rem;
-}
-
-.workspace-context {
   align-self: stretch;
+  gap: var(--pecie-space-md);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--pecie-space-md);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--pecie-color-borderSubtle);
+  border-radius: var(--pecie-radius-xl);
+  background: var(--pecie-color-surface);
+}
+
+.workspace-binder:not(.workspace-binder--collapsed),
+.workspace-context:not(.workspace-context--collapsed) {
+  scrollbar-gutter: stable;
 }
 
 .workspace-context .stack-list {
@@ -178,29 +105,51 @@
   padding-right: 0;
 }
 
-.workspace-binder--collapsed .panel-chrome,
-.workspace-context--collapsed .panel-chrome {
-  justify-content: center;
-  width: 100%;
-  position: static;
-  display: grid;
+/* Collapsed panels are a narrow rail of icon buttons. */
+.workspace-binder--collapsed,
+.workspace-context--collapsed {
+  width: var(--rail-width);
+  min-width: var(--rail-width);
+  padding: var(--pecie-space-sm) var(--pecie-space-xs);
+  row-gap: var(--pecie-space-sm);
   justify-items: center;
-  gap: 0.4rem;
-  padding: 0.1rem 0 0.35rem;
-  border-bottom: none;
-  background: transparent;
-  backdrop-filter: none;
+  overflow: hidden;
 }
 
-.workspace-binder--collapsed .eyebrow,
-.workspace-context--collapsed .eyebrow {
-  max-width: 100%;
+/* ── Panel header ── */
+.panel-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pecie-space-md);
+  padding: 0 0 var(--pecie-space-sm);
+  border-bottom: 1px solid var(--pecie-color-borderSubtle);
+}
+
+.panel-chrome h2 {
   margin: 0;
-  text-align: center;
-  white-space: normal;
-  line-height: 1.15;
-  letter-spacing: 0.06em;
-  font-size: 0.58rem;
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-subheading-size);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.panel-chrome__actions {
+  display: inline-flex;
+  gap: var(--pecie-space-xs);
+  align-items: center;
+}
+
+.workspace-binder--collapsed .panel-chrome,
+.workspace-context--collapsed .panel-chrome {
+  display: grid;
+  justify-items: center;
+  gap: var(--pecie-space-sm);
+  width: 100%;
+  padding: 0;
+  border-bottom: none;
 }
 
 .workspace-binder--collapsed .panel-chrome__actions,
@@ -213,59 +162,40 @@
   margin: 0;
 }
 
-.workspace-context--collapsed {
-  align-content: start;
-  justify-items: center;
+.panel-toggle {
+  min-width: 2rem;
+  min-height: 2rem;
+  border: 1px solid transparent;
+  border-radius: var(--pecie-radius-md);
+  background: transparent;
+  color: var(--pecie-color-textMuted);
+  cursor: pointer;
+  transition:
+    background-color var(--pecie-transition-fast),
+    color var(--pecie-transition-fast);
 }
 
-@media (max-width: 1180px) {
-.workspace-grid {
-    grid-template-columns: clamp(14rem, 28vw, 18rem) auto minmax(0, 1fr) auto clamp(15rem, 30vw, 19rem);
-    gap: 0.6rem;
-  }
-
-.resize-handle {
-    display: none;
-  }
+.panel-toggle:hover {
+  background: var(--pecie-color-surfaceHover);
+  color: var(--pecie-color-text);
 }
 
-@media (max-width: 900px) {
-.workspace-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.8rem;
-  }
-
-.workspace-binder,
-.workspace-context,
-.resize-handle--left,
-.resize-handle--right {
-    grid-column: 1;
-  }
-
-.workspace-binder,
-.workspace-context {
-    position: static;
-    max-height: none;
-    width: 100%;
-    min-width: 0;
-  }
-
-.workspace-shell {
-    padding: 5.25rem 1rem 1rem;
-  }
+.panel-toggle[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--pecie-color-accent) 10%, var(--pecie-color-surface));
+  color: var(--pecie-color-text);
 }
 
-/* ── Resize Handle ── */
+/* ── Resize handle ── */
 .resize-handle {
   position: relative;
-  width: 4px;
-  cursor: col-resize;
-  background: transparent;
   z-index: 5;
   flex-shrink: 0;
   align-self: stretch;
+  width: 4px;
   border-radius: var(--pecie-radius-full);
-  transition: background var(--pecie-transition-fast);
+  background: transparent;
+  cursor: col-resize;
+  transition: background-color var(--pecie-transition-fast);
 }
 
 .workspace-grid--binder-collapsed .resize-handle--left,
@@ -281,77 +211,93 @@
   width: 2px;
   height: 3.2rem;
   border-radius: var(--pecie-radius-full);
-  background: var(--pecie-color-borderSubtle);
+  background: var(--pecie-color-accent);
   transform: translate(-50%, -50%);
   opacity: 0;
   transition: opacity var(--pecie-transition-fast);
 }
 
-.resize-handle:hover {
-  background: color-mix(in srgb, var(--pecie-color-accent) 12%, transparent);
-}
-
-.resize-handle:hover::after {
-  opacity: 1;
-  background: var(--pecie-color-accent);
-}
-
+.resize-handle:hover,
 .resize-handle:active {
-  background: color-mix(in srgb, var(--pecie-color-accent) 18%, transparent);
+  background: color-mix(in srgb, var(--pecie-color-accent) 14%, transparent);
 }
 
+.resize-handle:hover::after,
 .resize-handle:active::after {
   opacity: 1;
-  background: var(--pecie-color-accent);
 }
 
-/* Workspace: the document owns the viewport. Header stays put, editor and side panels scroll internally. */
-.workspace-shell {
-  height: 100vh;
-  min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr);
-  align-content: start;
-  overflow: hidden;
-}
+/*
+ * Narrow windows: an opened panel overlays the editor as a drawer. It spans every column, because
+ * an absolutely placed grid item takes its own grid area as containing block, here the 3.5rem rail.
+ */
+@media (max-width: 1279px) {
+  .workspace-grid:not(.workspace-grid--focus):not(.workspace-grid--context-collapsed) {
+    grid-template-columns: var(--binder-column) auto minmax(0, 1fr) 0 var(--rail-width);
+  }
 
-.workspace-shell > .workspace-grid {
-  min-height: 0;
-}
+  .workspace-grid:not(.workspace-grid--focus).workspace-grid--binder-collapsed:not(.workspace-grid--context-collapsed) {
+    grid-template-columns: var(--rail-width) 0 minmax(0, 1fr) 0 var(--rail-width);
+  }
 
-.workspace-binder,
-.workspace-context {
-  min-height: 0;
-  align-content: start;
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: max-content;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
+  .workspace-grid:not(.workspace-grid--focus) .workspace-context:not(.workspace-context--collapsed) {
+    position: absolute;
+    grid-column: 1 / -1;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 20;
+    width: min(var(--context-column), calc(100% - var(--rail-width) - var(--pecie-space-xl)));
+    box-shadow: var(--pecie-shadow-lg);
+  }
 
-.workspace-binder:not(.workspace-binder--collapsed),
-.workspace-context:not(.workspace-context--collapsed) {
-  scrollbar-gutter: stable;
-}
-
-.workspace-grid--focus .editor-surface {
-  overflow-y: auto;
-}
-
-@media (max-width: 900px) {
-.workspace-shell {
-    height: auto;
-    min-height: 100vh;
-    overflow: visible;
+  .resize-handle--right {
+    display: none;
   }
 }
 
-/* Writing surface first: lean chrome, wide sheet, the editor takes every remaining pixel. */
-.workspace-shell {
-  padding: clamp(0.55rem, 1.1vw, 0.85rem);
-  gap: 0.55rem;
+@media (max-width: 1023px) {
+  .workspace-grid:not(.workspace-grid--focus):not(.workspace-grid--binder-collapsed) {
+    grid-template-columns: var(--rail-width) 0 minmax(0, 1fr) 0 var(--rail-width);
+  }
+
+  .workspace-grid:not(.workspace-grid--focus) .workspace-binder:not(.workspace-binder--collapsed) {
+    position: absolute;
+    grid-column: 1 / -1;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 20;
+    width: min(var(--binder-column), calc(100% - var(--rail-width) - var(--pecie-space-xl)));
+    box-shadow: var(--pecie-shadow-lg);
+  }
+
+  .resize-handle--left {
+    display: none;
+  }
 }
 
-.workspace-grid {
-  gap: 0.55rem;
+/* A one-line notice between the header and the panels, for project-wide fixes. */
+.workspace-shell--notice {
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
+.workspace-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pecie-space-sm) var(--pecie-space-md);
+  padding: var(--pecie-space-sm) var(--pecie-space-lg);
+  border: 1px solid color-mix(in srgb, var(--pecie-color-accent) 32%, var(--pecie-color-borderSubtle));
+  border-radius: var(--pecie-radius-lg);
+  background: color-mix(in srgb, var(--pecie-color-accent) 8%, var(--pecie-color-surface));
+  color: var(--pecie-color-text);
+  font-size: var(--pecie-small-size);
+}
+
+.workspace-notice p {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+.workspace-notice .pecie-icon {
+  color: var(--pecie-color-accent);
+}

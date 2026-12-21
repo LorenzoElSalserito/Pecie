@@ -22,6 +22,7 @@ export function WorkspaceHeader({
   onOpenShare,
   onOpenGuide,
   onOpenSettings,
+  onOpenExpertTools,
   binderCollapsed,
   contextCollapsed,
   workspaceView,
@@ -105,28 +106,26 @@ export function WorkspaceHeader({
           <Icon name="arrow-left" />
         </button>
         <div className="workspace-header__title-group">
-          <p className="eyebrow">{t(locale, 'appName')}</p>
           <div className="workspace-header__project-line">
-            <span className="status-pill">{project.manifest.title}</span>
+            <h1 className="workspace-header__title">{project.manifest.title}</h1>
             {hasUnsavedChanges ? (
-              <span aria-label={t(locale, 'unsavedChanges')} className="workspace-session-indicator" title={t(locale, 'unsavedChanges')}>
+              <span aria-label={t(locale, 'unsavedChanges')} className="workspace-session-indicator" role="img" title={t(locale, 'unsavedChanges')}>
                 <span aria-hidden="true" className="workspace-session-indicator__dot" />
               </span>
             ) : null}
           </div>
           {selectedNode ? (
             <nav aria-label={t(locale, 'breadcrumbNavigation')} className="workspace-breadcrumb">
-              <span className="workspace-breadcrumb__project">{project.manifest.title}</span>
-              {breadcrumbParents.map((node) => (
+              {breadcrumbParents.map((node, index) => (
                 <div className="workspace-breadcrumb__segment" key={node.id}>
-                  <span aria-hidden="true" className="workspace-breadcrumb__sep">›</span>
+                  {index > 0 ? <span aria-hidden="true" className="workspace-breadcrumb__sep">›</span> : null}
                   <button className="workspace-breadcrumb__link" onClick={() => onSelectNode(node.id)} type="button">
                     {node.title}
                   </button>
                 </div>
               ))}
               <div className="workspace-breadcrumb__segment">
-                <span aria-hidden="true" className="workspace-breadcrumb__sep">›</span>
+                {breadcrumbParents.length > 0 ? <span aria-hidden="true" className="workspace-breadcrumb__sep">›</span> : null}
                 <span aria-current="page" className="workspace-breadcrumb__current">
                   {selectedNode.title}
                 </span>
@@ -191,11 +190,11 @@ export function WorkspaceHeader({
         <div className="workspace-header__action-group workspace-header__action-group--primary">
           <Button data-tutorial-id="workspace-open-export" onClick={onOpenExport} size="sm" variant="secondary">
             <Icon name="box-arrow-up" />
-            {t(locale, 'export')}
+            <span className="workspace-header__action-label">{t(locale, 'export')}</span>
           </Button>
           <Button onClick={onNewProject} size="sm">
             <Icon name="plus-lg" />
-            {t(locale, 'newProject')}
+            <span className="workspace-header__action-label">{t(locale, 'newProject')}</span>
           </Button>
         </div>
 
@@ -253,6 +252,16 @@ export function WorkspaceHeader({
                   }
                 })}
                 <div className="overflow-menu__divider"></div>
+                {onOpenExpertTools
+                  ? renderOverflowItem({
+                      icon: 'code-square',
+                      label: t(locale, 'expertToolsTitle'),
+                      onClick: () => {
+                        onOpenExpertTools()
+                        setOverflowOpen(false)
+                      }
+                    })
+                  : null}
                 {renderOverflowItem({
                   icon: 'gear',
                   label: t(locale, 'settings'),

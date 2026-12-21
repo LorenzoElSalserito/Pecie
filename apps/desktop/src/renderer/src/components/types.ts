@@ -1,11 +1,9 @@
 import type React from 'react'
 
 import type {
-  AddBinderNodeResponse,
   AppBootstrapResponse,
   AppSettings,
   AttachmentRecord,
-  AttachmentPreviewResponse,
   AbsorbBinderNodeResponse,
   AuthorProfile,
   BinderNode,
@@ -25,6 +23,10 @@ import type {
   RestoreDocumentResponse,
   SupportedLocale
 } from '@pecie/schemas'
+
+import type { ExternalChangeOutcome } from '../hooks/external-document-change'
+import type { Backlinks } from './utils'
+import type { SearchMilestone } from './search-filters'
 
 export type TemplateId = 'blank' | 'thesis' | 'paper' | 'book' | 'manual' | 'journal' | 'article' | 'videoScript' | 'screenplay'
 export type LoadedProject = CreateProjectResponse | OpenProjectResponse | null
@@ -54,11 +56,10 @@ export type EditorFormatAction =
   | 'table'
 export type EditorViewMode = 'write' | 'preview' | 'split'
 export type WorkspaceViewMode = 'editor' | 'research' | 'timeline' | 'outliner' | 'corkboard' | 'scrivenings'
-export type BinderDropPlacement = 'before' | 'after' | 'inside'
 export type ExportFormatId = 'pdf' | 'docx' | 'odt' | 'rtf' | 'epub' | 'html' | 'latex' | 'jats' | 'tei' | 'md' | 'txt'
 export type ShareIncludeId = ShareIncludeKind
 export type ShareImportModeId = ShareImportMode
-export type GuideCenterSection = 'quick-start' | 'ui-tour' | 'markdown-guide' | 'how-to' | 'shortcuts'
+export type GuideCenterSection = 'quick-start' | 'manual' | 'ui-tour' | 'markdown-guide' | 'shortcuts'
 
 export type ToastItem = {
   id: string
@@ -70,6 +71,8 @@ export type ComposerDraft = {
   title: string
   projectName: string
   template: TemplateId
+  /** A project structure from an installed pack, chosen in place of `template`. */
+  packStructure?: { packId: string; structureId: string }
   language: SupportedLocale
   directory: string
 }
@@ -106,6 +109,7 @@ export type SettingsDialogProps = {
   settings: AppSettings
   appDataDirectory: string
   currentProjectPath?: string
+  currentProjectKind?: string
   onPreviewChange?: (preview: Pick<AppSettings, 'theme' | 'fontPreference' | 'uiZoom'> | null) => void
   onClose: () => void
   onPrepareUninstall: () => Promise<void>
@@ -137,6 +141,8 @@ export type LauncherProps = {
   settings: AppSettings
   appVersion: string
   quickResume?: AppBootstrapResponse['quickResume']
+  recentProjects: AppBootstrapResponse['recentProjects']
+  onForgetRecentProject: (projectPath: string) => Promise<void>
   onOpenGuide: () => void
   onOpenInfo: () => void
   onOpenProjectLibrary: () => void
@@ -162,6 +168,8 @@ export type WorkspaceHeaderProps = {
   onOpenShare: () => void
   onOpenGuide: () => void
   onOpenSettings: () => void
+  /** Present only while expert mode is on. */
+  onOpenExpertTools?: () => void
   binderCollapsed: boolean
   contextCollapsed: boolean
   workspaceView: WorkspaceViewMode
@@ -171,6 +179,8 @@ export type WorkspaceHeaderProps = {
 export type BinderNodeDialogProps = {
   open: boolean
   locale: SupportedLocale
+  /** The language of the project, which its new pages are written in. */
+  language: string
   projectPath: string
   parentTitle: string
   documentOptions: Array<{ documentId: string; label: string }>
@@ -211,6 +221,8 @@ export type BinderPanelProps = {
     offset?: number
   }) => Promise<AbsorbBinderNodeResponse>
   dirtyDocumentId?: string | null
+  /** How many pages outside these nodes link into them with `[[Title]]`. */
+  countIncomingTextLinks: (nodeIds: Set<string>) => number
 }
 
 export type EditorSurfaceProps = {
@@ -233,12 +245,17 @@ export type EditorSurfaceProps = {
   onUpdateAppSettings: (settings: AppSettings) => Promise<void>
   onDocumentSaved: (document: DocumentRecord) => void
   onManualSaved: () => void
+  onExternalDocumentChange?: (outcome: ExternalChangeOutcome) => void
   onBodySnapshot: (body: string) => void
   onSaveStateChange?: (saveState: SaveState, documentId: string | null) => void
   onWordCountChange?: (wordCount: number, documentId: string | null) => void
   onSelectionRangeChange?: (range: { startOffset: number; endOffset: number } | null) => void
   onPageMarkersSummaryChange?: (summary: PageMarkersSummary | null) => void
+  /** Opens a page of the binder, as a `[[link]]` in the preview does. */
+  onOpenNode?: (nodeId: string) => void
 }
+
+export type PageDetailsPatch = { status?: string; tags?: string[]; summary?: string; includeInExport?: boolean }
 
 export type WorkspaceDocumentSummary = {
   nodeId: string
@@ -299,6 +316,13 @@ export type ContextPanelProps = {
   onImportAttachments: () => void
   onOpenAttachmentsDirectory: () => void
   onOpenAttachment: (absolutePath: string) => void
+  /** What points at the selected page; null when no page is selected. */
+  backlinks: Backlinks | null
+  /** Status, tags and summary of the selected page; null while it loads or when none is selected. */
+  pageDetails: WorkspaceDocumentSummary | null
+  onUpdatePageDetails: (patch: PageDetailsPatch) => Promise<void>
+  onOpenBacklinkPage: (nodeId: string) => void
+  onOpenResearchNote: (noteId: string) => void
   collapsed: boolean
   onToggleCollapsed: () => void
 }
@@ -326,7 +350,6 @@ export type WorkspaceProps = {
   onUpdateAppSettings: (settings: AppSettings) => Promise<void>
   onManualDocumentSaved: () => void
   onNotify: (message: string, tone?: ToastTone) => void
-  onPreviewAttachment: (attachment: AttachmentRecord | null) => void
   onOpenGuide: () => void
   onBackToProjects: () => void
   onManageProjects: () => void
@@ -342,6 +365,8 @@ export type OutlinerViewProps = {
   documents: WorkspaceDocumentSummary[]
   selectedNodeId: string | null
   onSelectNode: (nodeId: string) => void
+  /** Opens the page in the editor: a second activation, or a double click. */
+  onOpenNode: (nodeId: string) => void
 }
 
 export type CorkboardViewProps = {
@@ -349,14 +374,21 @@ export type CorkboardViewProps = {
   documents: WorkspaceDocumentSummary[]
   selectedNodeId: string | null
   onSelectNode: (nodeId: string) => void
+  /** Opens the page in the editor: a second activation, or a double click. */
+  onOpenNode: (nodeId: string) => void
 }
 
 export type ScriveningsViewProps = {
   locale: SupportedLocale
   title: string
-  documents: WorkspaceDocumentSummary[]
+  /** Every page of the project in binder order, with its depth for the page picker. */
+  documents: Array<WorkspaceDocumentSummary & { depth: number }>
+  /** Pages the binder selection covers: the starting composite. */
+  scopeDocumentIds: string[]
   selectedNodeId: string | null
-  onSelectNode: (nodeId: string) => void
+  onOpenInEditor: (nodeId: string) => void
+  /** Saves one page to its own file. */
+  onSaveDocument: (documentId: string, body: string) => Promise<void>
 }
 
 export type TimelineViewProps = {
@@ -367,7 +399,7 @@ export type TimelineViewProps = {
   onOpenPreviousVersionDiff: () => Promise<void>
   onOpenTimelineDiff: (timelineEventId: string, kind: 'checkpoint' | 'milestone' | 'restore') => Promise<void>
   onOpenRestorePreview: (timelineEventId: string) => Promise<void>
-  onCreateMilestone: (payload: { label: string; noteMarkdown?: string }) => Promise<void>
+  onCreateMilestone: (payload: { label: string; noteMarkdown?: string }) => Promise<boolean>
   onRepairTimeline: () => Promise<void>
 }
 
@@ -375,6 +407,9 @@ export type GlobalSearchDialogProps = {
   open: boolean
   locale: SupportedLocale
   projectPath: string
+  /** Every page with its metadata, for the tag, status, type and date filters. */
+  documents: WorkspaceDocumentSummary[]
+  milestones: SearchMilestone[]
   onClose: () => void
   onOpenDocument: (documentId: string) => void
   onOpenAttachment: (relativePath: string) => void
@@ -412,14 +447,6 @@ export type OnboardingOverlayProps = {
   initialStepIndex?: number
   onProgress: (payload: { tutorialId: string; stepIndex: number; status: 'running' | 'paused' }) => void
   onDismiss: (result: 'completed' | 'skipped') => void
-}
-
-export type AttachmentPreviewDialogProps = {
-  open: boolean
-  locale: SupportedLocale
-  attachment: AttachmentRecord | null
-  preview: AttachmentPreviewResponse['preview'] | null
-  onClose: () => void
 }
 
 export type ImageInsertDialogProps = {
@@ -471,5 +498,3 @@ export const exportFormats: Array<{ id: ExportFormatId; label: string; extension
   { id: 'md', label: 'Markdown', extension: 'md' },
   { id: 'txt', label: 'Plain Text', extension: 'txt' }
 ]
-
-export type AddBinderNodeResult = AddBinderNodeResponse

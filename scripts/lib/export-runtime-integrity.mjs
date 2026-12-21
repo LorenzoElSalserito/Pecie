@@ -96,7 +96,8 @@ export async function findUnresolvedSharedObjects(root, libraryDirectories) {
     let stdout = ''
     try {
       ;({ stdout } = await execFileAsync('ldd', [entry.path], {
-        env: { ...process.env, LD_LIBRARY_PATH: searchPath },
+        // LC_ALL=C: the 'not found' marker below is only English when the locale is forced.
+        env: { ...process.env, LC_ALL: 'C', LD_LIBRARY_PATH: searchPath },
         maxBuffer: 8 * 1024 * 1024
       }))
     } catch (error) {

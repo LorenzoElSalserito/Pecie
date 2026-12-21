@@ -16,7 +16,6 @@
   animation: progress-indeterminate 1.4s ease-in-out infinite;
 }
 
-
 .progress-bar--determinate .progress-bar__track {
   animation: none;
   transition: width var(--pecie-motion-normal) var(--pecie-ease-standard);

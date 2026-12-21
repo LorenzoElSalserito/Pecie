@@ -9,8 +9,9 @@ import type {
   PluginListItem,
   SetPluginEnabledResponse
 } from '@pecie/schemas'
-import { validatePluginManifest } from '@pecie/schemas'
+import { UserFacingError, validatePluginManifest } from '@pecie/schemas'
 
+import type { PluginPackService } from './plugin-pack-service'
 import { PluginRunner, type PluginHookPayload, type PluginHookResult, type PluginRunnerOptions } from './plugin-runner'
 
 const PLUGINS_DIRECTORY_NAME = 'plugins'
@@ -38,7 +39,8 @@ export class PluginService {
 
   public constructor(
     private readonly appDataDirectory: string,
-    runnerOptions: PluginRunnerOptions = {}
+    runnerOptions: PluginRunnerOptions = {},
+    private readonly packs?: PluginPackService
   ) {
     this.runner = new PluginRunner(appDataDirectory, runnerOptions)
   }
@@ -62,10 +64,13 @@ export class PluginService {
 
       try {
         const manifest = validatePluginManifest(JSON.parse(await readFile(manifestPath, 'utf8')))
+        const pack = await this.packs?.describe(entry.name)
         plugins.push({
           manifest,
           sourcePath,
-          enabled: state[manifest.id]?.enabled ?? manifest.enabledByDefault !== false
+          enabled: state[manifest.id]?.enabled ?? manifest.enabledByDefault !== false,
+          ...(pack ? { pack } : {}),
+          ...(this.packs && !(await this.packs.isAllowed(pack?.signature)) ? { blockedByPolicy: true } : {})
         })
       } catch (error) {
         diagnostics.push({
@@ -81,13 +86,13 @@ export class PluginService {
 
   public async setPluginEnabled(pluginId: string, enabled: boolean): Promise<SetPluginEnabledResponse> {
     if (!/^[a-zA-Z0-9._-]+$/.test(pluginId)) {
-      throw new Error('Plugin id non valido.')
+      throw new Error('Invalid plugin id.')
     }
 
     const inventory = await this.listInstalledPlugins()
     const plugin = inventory.plugins.find((entry) => entry.manifest.id === pluginId)
     if (!plugin) {
-      throw new Error(`Plugin non trovato: ${pluginId}`)
+      throw new UserFacingError('plugin-not-found', { id: pluginId })
     }
 
     const state = await this.readPluginState()
@@ -106,12 +111,48 @@ export class PluginService {
     }
   }
 
+  /** Removes a plugin installed from a pack, with the choice of keeping it on or off. */
+  public async removePlugin(pluginId: string): Promise<ListInstalledPluginsResponse> {
+    if (await this.packs?.remove(pluginId)) {
+      const state = await this.readPluginState()
+      delete state[pluginId]
+      await this.writePluginState(state)
+    }
+    return this.listInstalledPlugins()
+  }
+
+  public async restorePreviousPlugin(pluginId: string): Promise<ListInstalledPluginsResponse> {
+    await this.packs?.restorePrevious(pluginId)
+    return this.listInstalledPlugins()
+  }
+
   public async runHookPipeline(request: RunPluginHookPipelineRequest): Promise<RunPluginHookPipelineResponse> {
     const { plugins, diagnostics } = await this.listInstalledPlugins()
     const results: PluginHookPipelineResult[] = []
 
     for (const plugin of plugins) {
       if (!plugin.enabled || !plugin.manifest.hooks.includes(request.hook)) {
+        continue
+      }
+      if (plugin.blockedByPolicy) {
+        diagnostics.push({
+          pluginId: plugin.manifest.id,
+          sourcePath: plugin.sourcePath,
+          severity: 'error',
+          message: 'The plugin was not run: the rules of this computer do not allow it.'
+        })
+        continue
+      }
+      if (plugin.pack?.blocked) {
+        diagnostics.push({
+          pluginId: plugin.manifest.id,
+          sourcePath: plugin.sourcePath,
+          severity: 'error',
+          message:
+            plugin.pack.blocked === 'changed'
+              ? 'The plugin was not run: its files differ from the installed pack.'
+              : 'The plugin was not run: its pack does not support this version of Pecie.'
+        })
         continue
       }
 
@@ -122,7 +163,8 @@ export class PluginService {
           result: await this.runner.runHook({
             pluginId: plugin.manifest.id,
             hook: request.hook,
-            payload: request.payload
+            payload: request.payload,
+            projectPath: typeof request.payload.projectPath === 'string' ? request.payload.projectPath : undefined
           })
         })
       } catch (error) {

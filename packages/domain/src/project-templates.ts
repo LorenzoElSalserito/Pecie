@@ -1,5 +1,7 @@
 import type { BinderDocument, BinderNode, CreateProjectRequest, ProjectMetadata } from '@pecie/schemas'
 
+import { asTyped, fillTemplateLine, projectTemplateText, type ProjectTemplateSheet, type ProjectTemplateText } from './project-template-text'
+
 export type ProjectTemplateId = CreateProjectRequest['template']
 
 export type ProjectDocumentTemplate = 'blank' | 'chapter' | 'notes' | 'scene'
@@ -18,50 +20,50 @@ export type ProjectTemplateContext = {
 }
 
 export type ProjectTemplateDefinition = {
-  label: string
   exportProfile: string
   documentKind: ProjectMetadata['documentKind']
   binder: BinderDocument
   initialDocuments?: Record<string, ProjectTemplateDocumentBlueprint>
 }
 
-function createWritingHubNodes(prefix: string): BinderDocument['nodes'] {
+/** The places for notes and sources every project has beside its manuscript. */
+export function createWritingHubNodes(prefix: string, text: ProjectTemplateText): BinderDocument['nodes'] {
   return [
     {
       id: `${prefix}-hub`,
       type: 'folder',
-      title: 'Hub di scrittura',
-      description: 'Note, appunti e materiali di supporto sempre disponibili durante la scrittura.',
+      title: text.hub,
+      description: text.hubDescription,
       children: [`${prefix}-notes`, `${prefix}-scratchpad`, `${prefix}-sources`, `${prefix}-uploads`]
     },
     {
       id: `${prefix}-notes`,
       type: 'document',
-      title: 'Note di lavoro',
-      description: 'Annotazioni persistenti di progetto, escluse dall’export per default.',
+      title: text.notes,
+      description: text.notesDescription,
       path: `research/notes/${prefix}-note-di-lavoro.md`,
       documentId: `${prefix}-doc-notes`
     },
     {
       id: `${prefix}-scratchpad`,
       type: 'document',
-      title: 'Appunti rapidi',
-      description: 'Spazio libero per idee, promemoria e frammenti non ancora strutturati.',
+      title: text.scratchpad,
+      description: text.scratchpadDescription,
       path: `research/notes/${prefix}-appunti-rapidi.md`,
       documentId: `${prefix}-doc-scratchpad`
     },
     {
       id: `${prefix}-sources`,
       type: 'folder',
-      title: 'Fonti e riferimenti',
-      description: 'Materiali di supporto e riferimenti operativi collegati al progetto.',
+      title: text.sources,
+      description: text.sourcesDescription,
       children: []
     },
     {
       id: `${prefix}-uploads`,
       type: 'folder',
-      title: 'Documenti caricati',
-      description: 'Contenitore per documenti e allegati locali fino a 500 MB.',
+      title: text.uploads,
+      description: text.uploadsDescription,
       children: []
     }
   ]
@@ -82,454 +84,291 @@ function createOpeningSheet(title: string, lines: string[]): string {
   return `# ${title}\n\n${lines.join('\n')}\n`
 }
 
-function createTitlePageBody(context: ProjectTemplateContext): string {
-  return createOpeningSheet('Frontespizio', [
-    `**Titolo tesi:** ${context.projectTitle}`,
-    `**Studente:** ${context.authorProfile.name}`,
-    '**Relatore:** [Inserisci nome relatore]',
-    '**Correlatore:** [Inserisci nome correlatore]',
-    `**Corso di laurea:** [Inserisci corso]`,
-    `**Dipartimento:** ${context.authorProfile.department || '[Inserisci dipartimento]'}`,
-    `**Ateneo / Istituzione:** ${context.authorProfile.institutionName || '[Inserisci ateneo]'}`,
-    '**Anno accademico:** [Inserisci anno accademico]',
-    '',
-    '## Note operative',
-    '- Personalizza i campi tra parentesi quadre prima dell’export.',
-    '- Mantieni questa pagina all’inizio del progetto per un frontespizio sempre pronto.'
-  ])
+/** A page made of `## section` headings separated by blank lines. */
+function createSectionedPage(title: string, sections: string[]): string {
+  return createOpeningSheet(title, sections.flatMap((section, index) => (index === 0 ? [`## ${section}`] : ['', `## ${section}`])))
 }
 
-function createPaperTitlePageBody(context: ProjectTemplateContext): string {
-  return createOpeningSheet('Pagina titolo paper', [
-    `**Titolo:** ${context.projectTitle}`,
-    `**Autore principale:** ${context.authorProfile.name}`,
-    `**Affiliazione:** ${context.authorProfile.institutionName || '[Inserisci affiliazione]'}`,
-    '**Coautori:** [Inserisci coautori]',
-    '**Corresponding author:** [Inserisci contatto]',
-    '**Rivista / Venue:** [Inserisci venue]',
-    '**Keywords:** [Inserisci parole chiave]',
-    '',
-    '## Abstract breve',
-    'Inserisci qui una sintesi pronta da rifinire e riusare nel documento finale.'
-  ])
+function sheetBody(sheet: ProjectTemplateSheet): (context: ProjectTemplateContext) => string {
+  return (context) =>
+    createOpeningSheet(
+      sheet.heading,
+      sheet.lines.map((line) =>
+        fillTemplateLine(line, {
+          title: context.projectTitle,
+          author: context.authorProfile.name,
+          department: context.authorProfile.department,
+          institution: context.authorProfile.institutionName
+        })
+      )
+    )
 }
 
-function createBookTitlePageBody(context: ProjectTemplateContext): string {
-  return createOpeningSheet('Pagina del titolo', [
-    `**Titolo opera:** ${context.projectTitle}`,
-    `**Autore:** ${context.authorProfile.name}`,
-    '**Sottotitolo:** [Inserisci sottotitolo]',
-    '**Collana / Editore:** [Inserisci collana o editore]',
-    '**Edizione / Revisione:** [Inserisci versione]',
-    '',
-    '## Nota editoriale',
-    'Usa questa pagina per raccogliere i dati di apertura del volume prima della stesura definitiva.'
-  ])
-}
-
-function createArticleTitlePageBody(context: ProjectTemplateContext): string {
-  return createOpeningSheet('Pagina titolo e crediti', [
-    `**Titolo:** ${context.projectTitle}`,
-    `**Firma:** ${context.authorProfile.name}`,
-    '**Testata / Pubblicazione:** [Inserisci testata]',
-    '**Sezione / Rubrica:** [Inserisci rubrica]',
-    '**Data:** [Inserisci data]',
-    '**Tag / Keywords:** [Inserisci tag]',
-    '',
-    '## Sommario editoriale',
-    'Aggiungi qui il focus dell’articolo e i punti chiave da tenere visibili durante la scrittura.'
-  ])
-}
-
-function createJournalIssueSheetBody(context: ProjectTemplateContext): string {
-  return createOpeningSheet('Scheda numero', [
-    `**Testata:** ${context.projectTitle}`,
-    '**Numero / Edizione:** [Inserisci numero]',
-    '**Direttore responsabile:** [Inserisci nome]',
-    '**Caporedattore:** [Inserisci nome]',
-    '**Data di uscita:** [Inserisci data]',
-    '**Tema del numero:** [Inserisci tema]',
-    '',
-    '## Piano editoriale',
-    '- Editoriale',
-    '- Articolo principale',
-    '- Articolo secondario',
-    '- Note di chiusura'
-  ])
-}
-
-function createVideoScriptSheetBody(context: ProjectTemplateContext): string {
-  return createOpeningSheet('Scheda script video', [
-    `**Titolo progetto:** ${context.projectTitle}`,
-    `**Autore:** ${context.authorProfile.name}`,
-    '**Cliente / Brand:** [Inserisci cliente]',
-    '**Regista / Producer:** [Inserisci nome]',
-    '**Formato:** [Spot, branded, tutorial, social, documentario breve]',
-    '**Durata stimata:** [Inserisci durata]',
-    '**Call to action:** [Inserisci CTA]',
-    '',
-    '## Obiettivo del video',
-    'Definisci in modo sintetico cosa deve ottenere il video e quale tono deve avere.'
-  ])
-}
-
-function createScreenplayTitlePageBody(context: ProjectTemplateContext): string {
-  return createOpeningSheet('Pagina titolo sceneggiatura', [
-    `**Titolo:** ${context.projectTitle}`,
-    `**Scritto da:** ${context.authorProfile.name}`,
-    '**Basato su:** [Inserisci riferimento, se presente]',
-    '**Genere:** [Inserisci genere]',
-    '**Logline:** [Inserisci logline]',
-    '**Bozza:** [Inserisci numero bozza]',
-    '',
-    '## Nota di sviluppo',
-    'Riassumi il concept della sceneggiatura e i vincoli creativi da mantenere durante la stesura.'
-  ])
-}
-
-function createManualProjectSheetBody(context: ProjectTemplateContext): string {
-  return createOpeningSheet('Scheda manuale', [
-    `**Titolo documento:** ${context.projectTitle}`,
-    `**Autore / Owner:** ${context.authorProfile.name}`,
-    '**Prodotto / Sistema:** [Inserisci prodotto o sistema]',
-    '**Versione documento:** 0.1',
-    '**Versione prodotto:** [Inserisci versione]',
-    '**Audience primaria:** [Utenti finali, operatori, team tecnico, onboarding]',
-    '**Prerequisiti:** [Accessi, tool, ambiente, materiali richiesti]',
-    '',
-    '## Obiettivo del manuale',
-    'Definisci cosa deve permettere di fare il manuale e quale risultato operativo deve garantire al lettore.'
-  ])
-}
-
-function createBlankProjectSheetBody(context: ProjectTemplateContext): string {
-  return createOpeningSheet('Scheda progetto vuoto', [
-    `**Titolo progetto:** ${context.projectTitle}`,
-    `**Autore:** ${context.authorProfile.name}`,
-    '**Obiettivo editoriale:** [Descrivi cosa vuoi costruire]',
-    '**Formato finale previsto:** [Libro, guida, corso, raccolta, dossier, altro]',
-    '**Pubblico:** [Inserisci destinatari principali]',
-    '',
-    '## Come usare questo progetto',
-    '- Rinomina o elimina liberamente le sezioni iniziali.',
-    '- Aggiungi documenti e cartelle dal binder per costruire la tua architettura editoriale.',
-    '- Usa il writing hub per note, riferimenti e materiali locali di supporto.'
-  ])
-}
-
-export const projectTemplates: Record<ProjectTemplateId, ProjectTemplateDefinition> = {
-  blank: {
-    label: 'Vuoto personalizzabile',
-    exportProfile: 'blank-docx',
-    documentKind: 'blank',
-    binder: {
-      rootId: 'root',
-      nodes: [
-        { id: 'root', type: 'folder', title: 'Progetto', children: ['project-sheet', 'manuscript', 'blank-hub'] },
-        createSectionDocument(
-          'project-sheet',
-          'Scheda progetto',
-          'docs/frontmatter/scheda-progetto.md',
-          'doc-000',
-          'Pagina iniziale neutra per definire obiettivo, pubblico e forma del progetto.'
-        ),
-        {
-          id: 'manuscript',
-          type: 'folder',
-          title: 'Manoscritto',
-          description: 'Spazio iniziale vuoto da modellare secondo la tua struttura editoriale.',
-          children: ['opening-document']
+/**
+ * Builds every project template with its binder titles and first pages in the
+ * given project language. File paths stay the same in every language.
+ */
+export function getProjectTemplates(language: string): Record<ProjectTemplateId, ProjectTemplateDefinition> {
+  const text = projectTemplateText(language)
+  return {
+    blank: {
+      exportProfile: 'blank-docx',
+      documentKind: 'blank',
+      binder: {
+        rootId: 'root',
+        nodes: [
+          { id: 'root', type: 'folder', title: text.project, children: ['project-sheet', 'manuscript', 'blank-hub'] },
+          createSectionDocument(
+            'project-sheet',
+            text.projectSheet,
+            'docs/frontmatter/scheda-progetto.md',
+            'doc-000',
+            text.projectSheetDescription
+          ),
+          {
+            id: 'manuscript',
+            type: 'folder',
+            title: text.manuscript,
+            description: text.manuscriptDescription,
+            children: ['opening-document']
+          },
+          createSectionDocument(
+            'opening-document',
+            text.openingDocument,
+            'docs/chapters/documento-iniziale.md',
+            'doc-001',
+            text.openingDocumentDescription
+          ),
+          ...createWritingHubNodes('blank', text)
+        ]
+      },
+      initialDocuments: {
+        'project-sheet': { template: 'blank', frontmatterType: 'project-sheet', body: sheetBody(text.sheets.blank) },
+        'opening-document': {
+          template: 'blank',
+          frontmatterType: 'chapter',
+          body: () => createOpeningSheet(text.openingDocument, [text.openingDocumentLine])
+        }
+      }
+    },
+    thesis: {
+      exportProfile: 'thesis-pdf',
+      documentKind: 'thesis',
+      binder: {
+        rootId: 'root',
+        nodes: [
+          { id: 'root', type: 'folder', title: text.project, children: ['title-page', 'manuscript', 'thesis-hub'] },
+          createSectionDocument(
+            'title-page',
+            text.thesisTitlePage,
+            'docs/frontmatter/frontespizio.md',
+            'doc-000',
+            text.thesisTitlePageDescription
+          ),
+          { id: 'manuscript', type: 'folder', title: text.manuscript, children: ['intro'] },
+          createSectionDocument('intro', text.introduction, 'docs/chapters/introduzione.md', 'doc-001'),
+          ...createWritingHubNodes('thesis', text)
+        ]
+      },
+      initialDocuments: {
+        'title-page': { template: 'blank', frontmatterType: 'frontespiece', body: sheetBody(text.sheets.thesis) }
+      }
+    },
+    paper: {
+      exportProfile: 'paper-docx',
+      documentKind: 'paper',
+      binder: {
+        rootId: 'root',
+        nodes: [
+          { id: 'root', type: 'folder', title: text.paperRoot, children: ['title-page', 'abstract', 'body', 'paper-hub'] },
+          createSectionDocument('title-page', text.titlePage, 'docs/frontmatter/pagina-titolo.md', 'doc-000'),
+          createSectionDocument('abstract', text.abstract, 'docs/chapters/abstract.md', 'doc-001'),
+          createSectionDocument('body', text.body, 'docs/chapters/body.md', 'doc-002'),
+          ...createWritingHubNodes('paper', text)
+        ]
+      },
+      initialDocuments: {
+        'title-page': { template: 'blank', frontmatterType: 'title-page', body: sheetBody(text.sheets.paper) }
+      }
+    },
+    book: {
+      exportProfile: 'book-epub',
+      documentKind: 'book',
+      binder: {
+        rootId: 'root',
+        nodes: [
+          { id: 'root', type: 'folder', title: text.bookRoot, children: ['title-page', 'outline', 'preface', 'chapter-1', 'book-hub'] },
+          createSectionDocument('title-page', text.bookTitlePage, 'docs/frontmatter/pagina-titolo.md', 'doc-000'),
+          createSectionDocument('outline', text.outline, 'docs/frontmatter/indice-e-architettura.md', 'doc-001'),
+          createSectionDocument('preface', text.preface, 'docs/chapters/prefazione.md', 'doc-002'),
+          createSectionDocument('chapter-1', text.chapterOne, 'docs/chapters/capitolo-1.md', 'doc-003'),
+          ...createWritingHubNodes('book', text)
+        ]
+      },
+      initialDocuments: {
+        'title-page': { template: 'blank', frontmatterType: 'title-page', body: sheetBody(text.sheets.book) }
+      }
+    },
+    manual: {
+      exportProfile: 'manual-docx',
+      documentKind: 'manual',
+      binder: {
+        rootId: 'root',
+        nodes: [
+          {
+            id: 'root',
+            type: 'folder',
+            title: text.manualRoot,
+            children: ['project-sheet', 'overview', 'setup', 'procedures', 'reference', 'manual-hub']
+          },
+          createSectionDocument('project-sheet', text.manualSheet, 'docs/frontmatter/scheda-manuale.md', 'doc-000'),
+          createSectionDocument('overview', text.manualOverview, 'docs/frontmatter/panoramica-e-audience.md', 'doc-001'),
+          createSectionDocument('setup', text.manualSetup, 'docs/chapters/installazione-e-setup.md', 'doc-002'),
+          createSectionDocument('procedures', text.manualProcedures, 'docs/chapters/procedure-operative.md', 'doc-003'),
+          createSectionDocument('reference', text.manualReference, 'docs/appendices/riferimento-rapido.md', 'doc-004'),
+          ...createWritingHubNodes('manual', text)
+        ]
+      },
+      initialDocuments: {
+        'project-sheet': { template: 'blank', frontmatterType: 'project-sheet', body: sheetBody(text.sheets.manual) },
+        overview: {
+          template: 'chapter',
+          frontmatterType: 'manual-overview',
+          body: () => createSectionedPage(text.manualOverview, text.manualOverviewSections)
         },
-        createSectionDocument(
-          'opening-document',
-          'Documento iniziale',
-          'docs/chapters/documento-iniziale.md',
-          'doc-001',
-          'Pagina di partenza completamente modificabile o eliminabile.'
-        ),
-        ...createWritingHubNodes('blank')
-      ]
-    },
-    initialDocuments: {
-      'project-sheet': {
-        template: 'blank',
-        frontmatterType: 'project-sheet',
-        body: createBlankProjectSheetBody
-      },
-      'opening-document': {
-        template: 'blank',
-        frontmatterType: 'chapter',
-        body: () =>
-          createOpeningSheet('Documento iniziale', [
-            'Inizia da qui oppure riorganizza liberamente il binder in base al tuo flusso di lavoro.'
-          ])
-      }
-    }
-  },
-  thesis: {
-    label: 'Tesi',
-    exportProfile: 'thesis-pdf',
-    documentKind: 'thesis',
-    binder: {
-      rootId: 'root',
-      nodes: [
-        { id: 'root', type: 'folder', title: 'Progetto', children: ['title-page', 'manuscript', 'thesis-hub'] },
-        createSectionDocument(
-          'title-page',
-          'Frontespizio',
-          'docs/frontmatter/frontespizio.md',
-          'doc-000',
-          'Pagina iniziale editabile con i dati della tesi.'
-        ),
-        { id: 'manuscript', type: 'folder', title: 'Manoscritto', children: ['intro'] },
-        createSectionDocument('intro', 'Introduzione', 'docs/chapters/introduzione.md', 'doc-001'),
-        ...createWritingHubNodes('thesis')
-      ]
-    },
-    initialDocuments: {
-      'title-page': {
-        template: 'blank',
-        frontmatterType: 'frontespiece',
-        body: createTitlePageBody
-      }
-    }
-  },
-  paper: {
-    label: 'Paper',
-    exportProfile: 'paper-docx',
-    documentKind: 'paper',
-    binder: {
-      rootId: 'root',
-      nodes: [
-        { id: 'root', type: 'folder', title: 'Paper', children: ['title-page', 'abstract', 'body', 'paper-hub'] },
-        createSectionDocument('title-page', 'Pagina titolo', 'docs/frontmatter/pagina-titolo.md', 'doc-000'),
-        createSectionDocument('abstract', 'Abstract', 'docs/chapters/abstract.md', 'doc-001'),
-        createSectionDocument('body', 'Body', 'docs/chapters/body.md', 'doc-002'),
-        ...createWritingHubNodes('paper')
-      ]
-    },
-    initialDocuments: {
-      'title-page': {
-        template: 'blank',
-        frontmatterType: 'title-page',
-        body: createPaperTitlePageBody
-      }
-    }
-  },
-  book: {
-    label: 'Libro / Saggio lungo',
-    exportProfile: 'book-epub',
-    documentKind: 'book',
-    binder: {
-      rootId: 'root',
-      nodes: [
-        { id: 'root', type: 'folder', title: 'Libro / Saggio', children: ['title-page', 'outline', 'preface', 'chapter-1', 'book-hub'] },
-        createSectionDocument('title-page', 'Pagina del titolo', 'docs/frontmatter/pagina-titolo.md', 'doc-000'),
-        createSectionDocument('outline', 'Indice e architettura', 'docs/frontmatter/indice-e-architettura.md', 'doc-001'),
-        createSectionDocument('preface', 'Prefazione', 'docs/chapters/prefazione.md', 'doc-002'),
-        createSectionDocument('chapter-1', 'Capitolo 1', 'docs/chapters/capitolo-1.md', 'doc-003'),
-        ...createWritingHubNodes('book')
-      ]
-    },
-    initialDocuments: {
-      'title-page': {
-        template: 'blank',
-        frontmatterType: 'title-page',
-        body: createBookTitlePageBody
-      }
-    }
-  },
-  manual: {
-    label: 'Manuale',
-    exportProfile: 'manual-docx',
-    documentKind: 'manual',
-    binder: {
-      rootId: 'root',
-      nodes: [
-        {
-          id: 'root',
-          type: 'folder',
-          title: 'Manuale',
-          children: ['project-sheet', 'overview', 'setup', 'procedures', 'reference', 'manual-hub']
+        setup: {
+          template: 'chapter',
+          frontmatterType: 'manual-setup',
+          body: () => createSectionedPage(text.manualSetup, text.manualSetupSections)
         },
-        createSectionDocument('project-sheet', 'Scheda manuale', 'docs/frontmatter/scheda-manuale.md', 'doc-000'),
-        createSectionDocument('overview', 'Panoramica e audience', 'docs/frontmatter/panoramica-e-audience.md', 'doc-001'),
-        createSectionDocument('setup', 'Installazione e setup', 'docs/chapters/installazione-e-setup.md', 'doc-002'),
-        createSectionDocument('procedures', 'Procedure operative', 'docs/chapters/procedure-operative.md', 'doc-003'),
-        createSectionDocument('reference', 'Riferimento rapido', 'docs/appendices/riferimento-rapido.md', 'doc-004'),
-        ...createWritingHubNodes('manual')
-      ]
-    },
-    initialDocuments: {
-      'project-sheet': {
-        template: 'blank',
-        frontmatterType: 'project-sheet',
-        body: createManualProjectSheetBody
-      },
-      overview: {
-        template: 'chapter',
-        frontmatterType: 'manual-overview',
-        body: () =>
-          createOpeningSheet('Panoramica e audience', [
-            '## Per chi è questo manuale',
-            '',
-            '## Cosa permette di fare',
-            '',
-            '## Vincoli, prerequisiti e confini'
-          ])
-      },
-      setup: {
-        template: 'chapter',
-        frontmatterType: 'manual-setup',
-        body: () =>
-          createOpeningSheet('Installazione e setup', [
-            '## Requisiti',
-            '',
-            '## Procedura di installazione',
-            '',
-            '## Verifica iniziale'
-          ])
-      },
-      procedures: {
-        template: 'chapter',
-        frontmatterType: 'manual-procedures',
-        body: () =>
-          createOpeningSheet('Procedure operative', [
-            '## Flusso principale',
-            '',
-            '## Procedura passo-passo',
-            '',
-            '## Errori comuni e recovery'
-          ])
-      },
-      reference: {
-        template: 'chapter',
-        frontmatterType: 'manual-reference',
-        body: () =>
-          createOpeningSheet('Riferimento rapido', [
-            '## Comandi / scorciatoie / parametri',
-            '',
-            '## Glossario',
-            '',
-            '## Note di manutenzione'
-          ])
-      }
-    }
-  },
-  journal: {
-    label: 'Giornale',
-    exportProfile: 'journal-docx',
-    documentKind: 'journal',
-    binder: {
-      rootId: 'root',
-      nodes: [
-        {
-          id: 'root',
-          type: 'folder',
-          title: 'Giornale',
-          children: ['issue-sheet', 'editorial', 'issue-current', 'journal-hub', 'archive']
+        procedures: {
+          template: 'chapter',
+          frontmatterType: 'manual-procedures',
+          body: () => createSectionedPage(text.manualProcedures, text.manualProceduresSections)
         },
-        createSectionDocument('issue-sheet', 'Scheda numero', 'docs/frontmatter/scheda-numero.md', 'doc-000'),
-        createSectionDocument('editorial', 'Editoriale', 'docs/chapters/editoriale.md', 'doc-001'),
-        { id: 'issue-current', type: 'folder', title: 'Numero corrente', children: ['article-1', 'article-2'] },
-        createSectionDocument('article-1', 'Articolo 1', 'docs/chapters/articolo-1.md', 'doc-002'),
-        createSectionDocument('article-2', 'Articolo 2', 'docs/chapters/articolo-2.md', 'doc-003'),
-        ...createWritingHubNodes('journal'),
-        { id: 'archive', type: 'folder', title: 'Archivio numeri', children: [] }
-      ]
-    },
-    initialDocuments: {
-      'issue-sheet': {
-        template: 'blank',
-        frontmatterType: 'issue-sheet',
-        body: createJournalIssueSheetBody
+        reference: {
+          template: 'chapter',
+          frontmatterType: 'manual-reference',
+          body: () => createSectionedPage(text.manualReference, text.manualReferenceSections)
+        }
       }
-    }
-  },
-  article: {
-    label: 'Articolo',
-    exportProfile: 'article-docx',
-    documentKind: 'article',
-    binder: {
-      rootId: 'root',
-      nodes: [
-        { id: 'root', type: 'folder', title: 'Articolo', children: ['title-page', 'headline', 'body', 'article-hub'] },
-        createSectionDocument('title-page', 'Pagina titolo e crediti', 'docs/frontmatter/pagina-titolo.md', 'doc-000'),
-        createSectionDocument('headline', 'Titolo e abstract', 'docs/chapters/titolo-e-abstract.md', 'doc-001'),
-        createSectionDocument('body', 'Corpo articolo', 'docs/chapters/corpo-articolo.md', 'doc-002'),
-        ...createWritingHubNodes('article')
-      ]
     },
-    initialDocuments: {
-      'title-page': {
-        template: 'blank',
-        frontmatterType: 'title-page',
-        body: createArticleTitlePageBody
+    journal: {
+      exportProfile: 'journal-docx',
+      documentKind: 'journal',
+      binder: {
+        rootId: 'root',
+        nodes: [
+          {
+            id: 'root',
+            type: 'folder',
+            title: text.journalRoot,
+            children: ['issue-sheet', 'editorial', 'issue-current', 'journal-hub', 'archive']
+          },
+          createSectionDocument('issue-sheet', text.issueSheet, 'docs/frontmatter/scheda-numero.md', 'doc-000'),
+          createSectionDocument('editorial', text.editorial, 'docs/chapters/editoriale.md', 'doc-001'),
+          { id: 'issue-current', type: 'folder', title: text.currentIssue, children: ['article-1', 'article-2'] },
+          createSectionDocument('article-1', text.articleOne, 'docs/chapters/articolo-1.md', 'doc-002'),
+          createSectionDocument('article-2', text.articleTwo, 'docs/chapters/articolo-2.md', 'doc-003'),
+          ...createWritingHubNodes('journal', text),
+          { id: 'archive', type: 'folder', title: text.issueArchive, children: [] }
+        ]
+      },
+      initialDocuments: {
+        'issue-sheet': { template: 'blank', frontmatterType: 'issue-sheet', body: sheetBody(text.sheets.journal) }
       }
-    }
-  },
-  videoScript: {
-    label: 'Script video',
-    exportProfile: 'video-script-docx',
-    documentKind: 'videoScript',
-    binder: {
-      rootId: 'root',
-      nodes: [
-        { id: 'root', type: 'folder', title: 'Script video', children: ['project-sheet', 'outline', 'script-body', 'video-script-hub'] },
-        createSectionDocument('project-sheet', 'Scheda script video', 'docs/frontmatter/scheda-script-video.md', 'doc-000'),
-        createSectionDocument('outline', 'Scaletta', 'docs/chapters/scaletta.md', 'doc-001'),
-        createSectionDocument('script-body', 'Script', 'docs/chapters/script.md', 'doc-002'),
-        ...createWritingHubNodes('video-script')
-      ]
     },
-    initialDocuments: {
-      'project-sheet': {
-        template: 'blank',
-        frontmatterType: 'project-sheet',
-        body: createVideoScriptSheetBody
+    article: {
+      exportProfile: 'article-docx',
+      documentKind: 'article',
+      binder: {
+        rootId: 'root',
+        nodes: [
+          { id: 'root', type: 'folder', title: text.articleRoot, children: ['title-page', 'headline', 'body', 'article-hub'] },
+          createSectionDocument('title-page', text.articleTitlePage, 'docs/frontmatter/pagina-titolo.md', 'doc-000'),
+          createSectionDocument('headline', text.headline, 'docs/chapters/titolo-e-abstract.md', 'doc-001'),
+          createSectionDocument('body', text.articleBody, 'docs/chapters/corpo-articolo.md', 'doc-002'),
+          ...createWritingHubNodes('article', text)
+        ]
       },
-      outline: {
-        template: 'chapter',
-        frontmatterType: 'outline',
-        body: () =>
-          createOpeningSheet('Scaletta', ['## Hook iniziale', '', '## Sequenza centrale', '', '## Chiusura e CTA'])
-      },
-      'script-body': {
-        template: 'scene',
-        frontmatterType: 'video-script',
-        body: () =>
-          createOpeningSheet('Script', ['## Inquadratura / Visual', '', '## Voce / Dialogo', '', '## Grafica / CTA'])
+      initialDocuments: {
+        'title-page': { template: 'blank', frontmatterType: 'title-page', body: sheetBody(text.sheets.article) }
       }
-    }
-  },
-  screenplay: {
-    label: 'Sceneggiatura',
-    exportProfile: 'screenplay-docx',
-    documentKind: 'screenplay',
-    binder: {
-      rootId: 'root',
-      nodes: [
-        { id: 'root', type: 'folder', title: 'Sceneggiatura', children: ['title-page', 'act-1', 'screenplay-hub'] },
-        createSectionDocument('title-page', 'Pagina titolo sceneggiatura', 'docs/frontmatter/pagina-titolo.md', 'doc-000'),
-        { id: 'act-1', type: 'folder', title: 'Atto I', children: ['scene-1'] },
-        createSectionDocument('scene-1', 'Scena 1', 'docs/chapters/scena-1.md', 'doc-001'),
-        ...createWritingHubNodes('screenplay')
-      ]
     },
-    initialDocuments: {
-      'title-page': {
-        template: 'blank',
-        frontmatterType: 'title-page',
-        body: createScreenplayTitlePageBody
+    videoScript: {
+      exportProfile: 'video-script-docx',
+      documentKind: 'videoScript',
+      binder: {
+        rootId: 'root',
+        nodes: [
+          { id: 'root', type: 'folder', title: text.videoRoot, children: ['project-sheet', 'outline', 'script-body', 'video-script-hub'] },
+          createSectionDocument('project-sheet', text.videoSheet, 'docs/frontmatter/scheda-script-video.md', 'doc-000'),
+          createSectionDocument('outline', text.videoOutline, 'docs/chapters/scaletta.md', 'doc-001'),
+          createSectionDocument('script-body', text.videoScript, 'docs/chapters/script.md', 'doc-002'),
+          ...createWritingHubNodes('video-script', text)
+        ]
       },
-      'scene-1': {
-        template: 'scene',
-        frontmatterType: 'screenplay-scene',
-        body: () =>
-          createOpeningSheet('Scena 1', ['## INT./EST. - LUOGO - TEMPO', '', '## Azione', '', '## Dialoghi', '', '## Chiusura'])
+      initialDocuments: {
+        'project-sheet': { template: 'blank', frontmatterType: 'project-sheet', body: sheetBody(text.sheets.videoScript) },
+        outline: {
+          template: 'chapter',
+          frontmatterType: 'outline',
+          body: () => createSectionedPage(text.videoOutline, text.videoOutlineSections)
+        },
+        'script-body': {
+          template: 'scene',
+          frontmatterType: 'video-script',
+          body: () => createSectionedPage(text.videoScript, text.videoScriptSections)
+        }
+      }
+    },
+    screenplay: {
+      exportProfile: 'screenplay-docx',
+      documentKind: 'screenplay',
+      binder: {
+        rootId: 'root',
+        nodes: [
+          { id: 'root', type: 'folder', title: text.screenplayRoot, children: ['title-page', 'act-1', 'screenplay-hub'] },
+          createSectionDocument('title-page', text.screenplayTitlePage, 'docs/frontmatter/pagina-titolo.md', 'doc-000'),
+          { id: 'act-1', type: 'folder', title: text.actOne, children: ['scene-1'] },
+          createSectionDocument('scene-1', text.sceneOne, 'docs/chapters/scena-1.md', 'doc-001'),
+          ...createWritingHubNodes('screenplay', text)
+        ]
+      },
+      initialDocuments: {
+        'title-page': { template: 'blank', frontmatterType: 'title-page', body: sheetBody(text.sheets.screenplay) },
+        'scene-1': {
+          template: 'scene',
+          frontmatterType: 'screenplay-scene',
+          body: () => createSectionedPage(text.sceneOne, text.sceneSections)
+        }
       }
     }
   }
+}
+
+/** The project templates in Italian, the language of the original catalog. */
+export const projectTemplates = getProjectTemplates('it-IT')
+
+/** The first page of a document added to the binder later on, in the project language. */
+export function createInitialDocumentBody(documentTitle: string, template: ProjectDocumentTemplate, language: string): string {
+  const text = projectTemplateText(language)
+  const title = asTyped(documentTitle)
+  if (template === 'chapter') {
+    return createSectionedPage(title, text.newChapterSections)
+  }
+  if (template === 'notes') {
+    return createOpeningSheet(title, text.newNoteItems.map((item) => `- ${item}`))
+  }
+  if (template === 'scene') {
+    return createSectionedPage(title, text.newSceneSections)
+  }
+  return `# ${title}\n`
+}
+
+/** The wanted language when there is one, then English, then the first. */
+export function closestLanguage<Language extends string>(available: readonly Language[], wanted: string): Language | undefined {
+  return available.find((language) => language === wanted) ?? available.find((language) => language === 'en-US') ?? available[0]
 }
 
 export function createProjectMetadata(input: CreateProjectRequest, createdAt: string): ProjectMetadata {

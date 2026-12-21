@@ -1,69 +1,72 @@
 import { access, mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { inflateRawSync } from 'node:zlib'
-import mammoth from 'mammoth'
 
 import {
   type AbsorbBinderNodeRequest,
   type AbsorbBinderNodeResponse,
+  type AddBinderNodeRequest,
+  type AddBinderNodeResponse,
+  type ArchiveProjectRequest,
+  type ArchiveProjectResponse,
+  type AttachmentPreviewRequest,
+  type AttachmentPreviewResponse,
+  type AttachmentRecord,
+  type BinderNode,
   binderSchema,
   citationLibrarySchema,
   citationProfileSchema,
-  exportProfileSchema,
-  pageBreakMapSchema,
-  paginatedPreviewSchema,
-  previewProfileBindingSchema,
   type CreateProjectRequest,
   type CreateProjectResponse,
-  type DiffDocumentRequest,
-  type DiffDocumentResponse,
   type DeleteBinderNodeRequest,
   type DeleteBinderNodeResponse,
   type DeleteProjectRequest,
   type DeleteProjectResponse,
-  type AttachmentRecord,
-  type AttachmentPreviewRequest,
-  type AttachmentPreviewResponse,
+  type DiffDocumentRequest,
+  type DiffDocumentResponse,
+  type DocumentRecord,
+  exportProfileSchema,
   type ImportAttachmentsRequest,
   type ImportAttachmentsResponse,
-  type ListAttachmentsRequest,
-  type ListAttachmentsResponse,
-  type DocumentRecord,
   type ImportImageAssetRequest,
   type ImportImageAssetResponse,
+  type ListAttachmentsRequest,
+  type ListAttachmentsResponse,
   type LoadDocumentRequest,
   type LoadDocumentResponse,
+  type LogEventRequest,
   manifestSchema,
   type MediaAssetRecord,
   type MoveBinderNodeRequest,
   type MoveBinderNodeResponse,
   type OpenProjectRequest,
   type OpenProjectResponse,
+  pageBreakMapSchema,
+  paginatedPreviewSchema,
+  pdfLibrarySchema,
+  previewProfileBindingSchema,
   type ProjectManifest,
   type ProjectMetadata,
   projectSchema,
-  pdfLibrarySchema,
+  type ReadAttachmentBytesRequest,
+  type ReadAttachmentBytesResponse,
   researchLinkMapSchema,
   researchNoteSchema,
-  sharePackageManifestSchema,
-  type ArchiveProjectRequest,
-  type ArchiveProjectResponse,
-  type AddBinderNodeRequest,
-  type AddBinderNodeResponse,
-  type RestoreProjectRequest,
-  type RestoreProjectResponse,
   type RestoreDocumentRequest,
   type RestoreDocumentResponse,
+  type RestoreProjectRequest,
+  type RestoreProjectResponse,
   type RestoreSelectionRequest,
   type RestoreSelectionResponse,
   type SaveDocumentRequest,
   type SaveDocumentResponse,
+  schemaRegistry,
   type SearchDocumentsRequest,
   type SearchDocumentsResponse,
-  schemaRegistry,
-  type BinderNode,
-  type LogEventRequest,
+  sharePackageManifestSchema,
+  type UpdateDocumentMetadataRequest,
+  type UpdateDocumentMetadataResponse,
+  UserFacingError,
   validateBinderDocument,
   validateManifest,
   validateProjectMetadata,
@@ -71,19 +74,26 @@ import {
 } from '@pecie/schemas'
 import {
   addBinderNode,
+  bibliographyTitles,
+  createInitialDocumentBody,
   createProjectMetadata,
   deleteBinderNode,
-  defaultExportProfileAssets,
-  getDefaultExportProfiles,
   moveBinderNode,
-  projectTemplates,
+  parseFrontmatterBlock,
+  getProjectTemplates,
+  projectTemplateText,
+  slugify,
+  stripTextMarks,
+  type ProjectTemplateDefinition,
   type ProjectTemplateDocumentBlueprint,
   type ProjectTemplateId
 } from '@pecie/domain'
 
+import { buildAttachmentPreview, extractAttachmentText } from '../attachments/attachment-preview'
 import { ProjectFileSystem } from '../fs/project-file-system'
 import { AppLoggerService } from '../logging/app-logger-service'
 import { applyAuthorshipStats, normalizeProjectMetadata, syncProjectContributor } from './project-authorship'
+import { ensureDefaultExportProfiles } from './default-export-profiles'
 import {
   initializeDerivedIndexDatabase,
   removeDerivedIndexAttachment,
@@ -92,7 +102,7 @@ import {
   upsertDerivedIndexAttachment,
   upsertDerivedIndexDocument
 } from '../sqlite/index-database'
-import { HistoryService } from '../history/history-service'
+import { emptyMilestonesSnapshot, emptyTimelineSnapshot, HistoryService } from '../history/history-service'
 import { GitAdapter } from '../history/git-adapter'
 
 const PROJECT_DIRECTORIES = [
@@ -141,7 +151,8 @@ const PROJECT_GITIGNORE_ENTRIES = [
 ]
 
 const APP_MIN_VERSION = '0.1.1'
-const ATTACHMENTS_RELATIVE_DIRECTORY = 'assets/attachments'
+const ASSETS_RELATIVE_DIRECTORY = 'assets'
+const ATTACHMENTS_RELATIVE_DIRECTORY = `${ASSETS_RELATIVE_DIRECTORY}/attachments`
 const MAX_ATTACHMENT_SIZE_BYTES = 500 * 1024 * 1024
 const MEDIA_RELATIVE_DIRECTORY = 'assets/media'
 const MAX_IMAGE_SIZE_BYTES = 50 * 1024 * 1024
@@ -195,9 +206,14 @@ export class ProjectService {
     this.historyService = historyService ?? new HistoryService(fileSystem, new GitAdapter(), logger)
   }
 
-  public async createProject(input: CreateProjectRequest): Promise<CreateProjectResponse> {
+  /** Creates a project from one of Pecie's own templates or, with `structure`, from one that a pack brings. */
+  public async createProject(
+    request: CreateProjectRequest,
+    structure?: { template: ProjectTemplateDefinition; addFiles: (projectPath: string) => Promise<void> }
+  ): Promise<CreateProjectResponse> {
+    const input = structure ? { ...request, template: structure.template.documentKind } : request
     const projectPath = path.join(input.directory, `${input.projectName}.pe`)
-    const template = projectTemplates[input.template]
+    const template = structure?.template ?? getProjectTemplates(input.language)[input.template]
     const createdAt = new Date().toISOString()
     const manifest: ProjectManifest = {
       format: 'pecie-project',
@@ -224,7 +240,7 @@ export class ProjectService {
       .then(() => true)
       .catch(() => false)
     if (projectAlreadyExists) {
-      throw new Error(`Esiste gia un progetto in ${projectPath}`)
+      throw new UserFacingError('project-exists', { path: projectPath })
     }
 
     await this.ensureProjectDirectories(projectPath)
@@ -255,25 +271,8 @@ export class ProjectService {
     await this.fileSystem.writeJson(projectPath, 'tutorials/progress.json', {
       completedTutorialIds: []
     })
-    await this.fileSystem.writeJson(projectPath, 'history/timeline.json', {
-      version: '1.0.0',
-      generatedAt: createdAt,
-      events: [],
-      groups: [],
-      integrityReport: {
-        totalCommits: 0,
-        eventsOk: 0,
-        eventsRepaired: 0,
-        eventsMissingCommit: 0,
-        eventsMissingMetadata: 0,
-        warnings: []
-      }
-    })
-    await this.fileSystem.writeJson(projectPath, 'history/milestones.json', {
-      version: '1.0.0',
-      generatedAt: createdAt,
-      milestones: []
-    })
+    await this.fileSystem.writeJson(projectPath, 'history/timeline.json', emptyTimelineSnapshot(createdAt))
+    await this.fileSystem.writeJson(projectPath, 'history/milestones.json', emptyMilestonesSnapshot(createdAt))
     await this.fileSystem.writeJson(projectPath, 'research/pdf-library.json', {
       version: '1.0.0',
       generatedAt: createdAt,
@@ -295,13 +294,20 @@ export class ProjectService {
       locale: input.language,
       linkCitations: false,
       suppressBibliography: false,
-      bibliographyTitle: {
-        'it-IT': 'Bibliografia',
-        'en-US': 'References'
-      }
+      bibliographyTitle: bibliographyTitles()
     })
     await this.fileSystem.writeText(projectPath, 'citations/csl/apa.csl', '')
-    await this.ensureDefaultExportProfiles(projectPath, input.template)
+    if (structure) {
+      try {
+        // Before the profiles of Pecie, so a pack can bring its own version of one of them.
+        await structure.addFiles(projectPath)
+      } catch (error) {
+        // The folder did not exist before this call: without the pack's files the project would be half made.
+        await rm(projectPath, { recursive: true, force: true })
+        throw error
+      }
+    }
+    await ensureDefaultExportProfiles(this.fileSystem, projectPath, input.template)
 
     for (const node of binder.nodes) {
       if (node.type === 'document' && node.path) {
@@ -352,7 +358,7 @@ export class ProjectService {
     const rawProject = validateProjectMetadata(await this.fileSystem.readJson(input.projectPath, 'project.json'))
     await this.ensureProjectDirectories(input.projectPath)
     await this.ensureProjectGitignore(input.projectPath)
-    await this.ensureDefaultExportProfiles(input.projectPath, rawProject.documentKind as ProjectTemplateId)
+    await ensureDefaultExportProfiles(this.fileSystem, input.projectPath, rawProject.documentKind as ProjectTemplateId)
     await this.rebuildDerivedIndex(input.projectPath, binder)
     const project = await this.refreshProjectAuthorship(
       input.projectPath,
@@ -421,6 +427,25 @@ export class ProjectService {
     return {
       document: this.parseDocument(node, rawDocument)
     }
+  }
+
+  /** Changes status, tags, summary or export inclusion of a page without touching its text. */
+  public async updateDocumentMetadata(input: UpdateDocumentMetadataRequest): Promise<UpdateDocumentMetadataResponse> {
+    const binder = validateBinderDocument(await this.fileSystem.readJson(input.projectPath, 'binder.json'))
+    const node = this.findDocumentNode(binder.nodes, input.documentId)
+    const current = this.parseDocument(node, await this.fileSystem.readText(input.projectPath, node.path ?? ''))
+    // Frontmatter is one `key: value` per line: values stay on one line and never hold a `---` fence.
+    const oneLine = (value: string): string => value.replace(/[\r\n]+/g, ' ').replace(/-{3,}/g, '—').trim()
+    const frontmatter: DocumentRecord['frontmatter'] = { ...current.frontmatter, updatedAt: new Date().toISOString() }
+    if (input.status !== undefined) frontmatter.status = oneLine(input.status).slice(0, 60) || 'draft'
+    if (input.summary !== undefined) frontmatter.summary = oneLine(input.summary).slice(0, 2000)
+    if (input.includeInExport !== undefined) frontmatter.includeInExport = input.includeInExport
+    if (input.tags !== undefined) {
+      frontmatter.tags = [...new Set(input.tags.map((tag) => oneLine(tag).replace(/[[\],]/g, '').trim().slice(0, 60)).filter(Boolean))].slice(0, 30)
+    }
+    const document: DocumentRecord = { ...current, frontmatter }
+    await this.fileSystem.writeText(input.projectPath, node.path ?? '', this.serializeDocument(document))
+    return { document: this.parseDocument(node, await this.fileSystem.readText(input.projectPath, node.path ?? '')) }
   }
 
   public async saveDocument(input: SaveDocumentRequest): Promise<SaveDocumentResponse> {
@@ -610,12 +635,19 @@ export class ProjectService {
     const parentNode = this.findNode(binder.nodes, input.parentId)
 
     if (parentNode.type !== 'folder') {
-      throw new Error('Il nuovo nodo puo essere creato solo dentro una cartella.')
+      throw new UserFacingError('node-folder-only')
     }
 
     const createdAt = new Date().toISOString()
-    const title = input.title?.trim() || (input.nodeType === 'folder' ? 'Nuova cartella' : 'Nuovo documento')
-    const uniqueSuffix = createdAt.replace(/[^0-9]/g, '').slice(-10)
+    const language = await this.readProjectLanguage(input.projectPath)
+    const text = projectTemplateText(language)
+    const title = input.title?.trim() || (input.nodeType === 'folder' ? text.newFolder : text.newDocument)
+    // Time-based ids, bumped while taken: nodes created within the same millisecond stay distinct.
+    const takenIds = new Set(binder.nodes.flatMap((node) => [node.id, node.documentId ?? '']))
+    let uniqueSuffix = createdAt.replace(/[^0-9]/g, '').slice(-10)
+    while (takenIds.has(`${input.nodeType}-${uniqueSuffix}`) || takenIds.has(`doc-${uniqueSuffix}`)) {
+      uniqueSuffix = String(Number(uniqueSuffix) + 1).padStart(uniqueSuffix.length, '0')
+    }
     const nodeId = `${input.nodeType}-${uniqueSuffix}`
     const createdNode: BinderNode =
       input.nodeType === 'folder'
@@ -632,7 +664,7 @@ export class ProjectService {
             title,
             description: input.description?.trim() || undefined,
             documentId: `doc-${uniqueSuffix}`,
-            path: `docs/fragments/${this.slugify(title) || 'nuovo-documento'}-${uniqueSuffix}.md`
+            path: `docs/fragments/${slugify(title) || text.newDocumentSlug}-${uniqueSuffix}.md`
           }
 
     const nextBinder = addBinderNode(binder, input.parentId, createdNode, input.targetIndex)
@@ -641,7 +673,7 @@ export class ProjectService {
     if (createdNode.type === 'document' && createdNode.path) {
       const document = input.duplicateFromDocumentId
         ? await this.createDuplicatedDocument(input.projectPath, binder.nodes, createdNode, createdAt, input.duplicateFromDocumentId)
-        : this.createInitialDocument(createdNode, createdAt, input.template ?? 'blank')
+        : this.createInitialDocument(createdNode, createdAt, input.template ?? 'blank', undefined, undefined, undefined, language)
       await this.fileSystem.writeText(input.projectPath, createdNode.path, this.serializeDocument(document))
       await this.upsertDocumentIndex(input.projectPath, {
         nodeId: createdNode.id,
@@ -700,13 +732,16 @@ export class ProjectService {
     const deletion = deleteBinderNode(binder, input.nodeId)
     await this.fileSystem.writeJson(input.projectPath, 'binder.json', deletion.binder)
 
+    const deletedDocumentIds = new Set<string>()
     for (const deletedNodeId of deletion.deletedNodeIds) {
       const deletedNode = nodeMap.get(deletedNodeId)
       if (deletedNode?.type === 'document' && deletedNode.path && deletedNode.documentId) {
         await this.fileSystem.deleteEntry(input.projectPath, deletedNode.path)
         await this.removeDocumentIndex(input.projectPath, deletedNode.documentId)
+        deletedDocumentIds.add(deletedNode.documentId)
       }
     }
+    const removedResearchLinks = await this.removeResearchLinksTo(input.projectPath, deletedDocumentIds)
 
     await this.log({
       level: 'info',
@@ -716,11 +751,31 @@ export class ProjectService {
       context: {
         projectPath: input.projectPath,
         nodeId: input.nodeId,
-        deletedCount: deletion.deletedNodeIds.length
+        deletedCount: deletion.deletedNodeIds.length,
+        removedResearchLinks
       }
     })
 
-    return deletion
+    return { ...deletion, removedResearchLinks }
+  }
+
+  /** Drops research links to or from deleted pages, so the research map never points at nothing. */
+  private async removeResearchLinksTo(projectPath: string, documentIds: Set<string>): Promise<number> {
+    if (documentIds.size === 0) return 0
+    const linkMap = await this.fileSystem
+      .readJson<{ version: string; generatedAt: string; links: Array<{ sourceType: string; sourceId: string; targetType: string; targetId: string }> }>(
+        projectPath,
+        'research/link-map.json'
+      )
+      .catch(() => null)
+    if (!linkMap || !Array.isArray(linkMap.links)) return 0
+    const touches = (type: string, id: string): boolean => type === 'binder-document' && documentIds.has(id)
+    const links = linkMap.links.filter((link) => !touches(link.sourceType, link.sourceId) && !touches(link.targetType, link.targetId))
+    const removed = linkMap.links.length - links.length
+    if (removed > 0) {
+      await this.fileSystem.writeJson(projectPath, 'research/link-map.json', { ...linkMap, generatedAt: new Date().toISOString(), links })
+    }
+    return removed
   }
 
   public async searchDocuments(input: SearchDocumentsRequest): Promise<SearchDocumentsResponse> {
@@ -1003,213 +1058,11 @@ export class ProjectService {
     projectPath: string,
     attachment: AttachmentRecord
   ): Promise<AttachmentPreviewResponse['preview']> {
-    const extension = attachment.extension.toLowerCase()
-
-    if (extension === 'pdf') {
-      return {
-        kind: 'pdf',
-        textContent: await this.extractPdfText(projectPath, attachment.relativePath)
-      }
-    }
-
-    if (extension === 'epub') {
-      return {
-        kind: 'epub'
-      }
-    }
-
-    if (extension === 'docx') {
-      const buffer = await this.fileSystem.readBuffer(projectPath, attachment.relativePath)
-      const [html, text] = await Promise.all([
-        mammoth.convertToHtml({ buffer }).then((result) => result.value),
-        mammoth.extractRawText({ buffer }).then((result) => result.value)
-      ])
-      return {
-        kind: 'html',
-        htmlContent: html,
-        textContent: text
-      }
-    }
-
-    if (extension === 'odt') {
-      const xmlContent = await this.extractZipEntry(projectPath, attachment.relativePath, 'content.xml')
-      const textContent = this.stripHtml(xmlContent.replace(/<\/text:p>/g, '</p>').replace(/<text:p[^>]*>/g, '<p>'))
-      return {
-        kind: 'html',
-        htmlContent: `<pre>${this.escapeHtml(textContent)}</pre>`,
-        textContent
-      }
-    }
-
-    if (extension === 'rtf') {
-      const textContent = this.stripRtf(await this.fileSystem.readText(projectPath, attachment.relativePath))
-      return {
-        kind: 'text',
-        textContent
-      }
-    }
-
-    if (this.isHtmlAttachment(extension)) {
-      const htmlContent = await this.fileSystem.readText(projectPath, attachment.relativePath)
-      return {
-        kind: 'html',
-        htmlContent,
-        textContent: this.stripHtml(htmlContent)
-      }
-    }
-
-    if (this.isTextAttachment(extension)) {
-      return {
-        kind: 'text',
-        textContent: await this.fileSystem.readText(projectPath, attachment.relativePath)
-      }
-    }
-
-    return {
-      kind: 'unsupported'
-    }
+    return buildAttachmentPreview(attachment.extension, () => this.fileSystem.readBuffer(projectPath, attachment.relativePath))
   }
 
   private async extractAttachmentText(projectPath: string, attachment: AttachmentRecord): Promise<string> {
-    const extension = attachment.extension.toLowerCase()
-
-    if (extension === 'pdf') {
-      return this.extractPdfText(projectPath, attachment.relativePath)
-    }
-
-    if (extension === 'docx') {
-      const buffer = await this.fileSystem.readBuffer(projectPath, attachment.relativePath)
-      return mammoth.extractRawText({ buffer }).then((result) => result.value)
-    }
-
-    if (extension === 'odt') {
-      const xmlContent = await this.extractZipEntry(projectPath, attachment.relativePath, 'content.xml')
-      return this.stripHtml(xmlContent)
-    }
-
-    if (extension === 'rtf') {
-      return this.stripRtf(await this.fileSystem.readText(projectPath, attachment.relativePath))
-    }
-
-    if (this.isHtmlAttachment(extension)) {
-      return this.stripHtml(await this.fileSystem.readText(projectPath, attachment.relativePath))
-    }
-
-    if (this.isTextAttachment(extension)) {
-      return this.fileSystem.readText(projectPath, attachment.relativePath)
-    }
-
-    return ''
-  }
-
-  private async extractPdfText(projectPath: string, relativePath: string): Promise<string> {
-    const buffer = await this.fileSystem.readBuffer(projectPath, relativePath)
-    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
-    const loadingTask = pdfjs.getDocument({
-      data: new Uint8Array(buffer),
-      useWorkerFetch: false,
-      isEvalSupported: false
-    })
-    const document = await loadingTask.promise
-    const pageTexts: string[] = []
-
-    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
-      const page = await document.getPage(pageNumber)
-      const textContent = await page.getTextContent()
-      pageTexts.push(
-        textContent.items
-          .map((item) => ('str' in item ? item.str : ''))
-          .filter(Boolean)
-          .join(' ')
-      )
-    }
-
-    return pageTexts.join('\n\n').trim()
-  }
-
-  private isTextAttachment(extension: string): boolean {
-    return [
-      'txt',
-      'md',
-      'markdown',
-      'csv',
-      'json',
-      'yaml',
-      'yml',
-      'xml',
-      'jats',
-      'tei',
-      'tex',
-      'latex',
-      'rst',
-      'log'
-    ].includes(extension)
-  }
-
-  private isHtmlAttachment(extension: string): boolean {
-    return ['html', 'htm'].includes(extension)
-  }
-
-  private stripHtml(value: string): string {
-    return value
-      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-  }
-
-  private stripRtf(value: string): string {
-    return value
-      .replace(/\\par[d]?/g, '\n')
-      .replace(/\\'[0-9a-fA-F]{2}/g, ' ')
-      .replace(/\\[a-z]+-?\d* ?/g, ' ')
-      .replace(/[{}]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-  }
-
-  private async extractZipEntry(projectPath: string, relativePath: string, entryName: string): Promise<string> {
-    const buffer = await this.fileSystem.readBuffer(projectPath, relativePath)
-    const signature = 0x04034b50
-    let offset = 0
-
-    while (offset < buffer.length - 30) {
-      if (buffer.readUInt32LE(offset) !== signature) {
-        offset += 1
-        continue
-      }
-
-      const compressionMethod = buffer.readUInt16LE(offset + 8)
-      const compressedSize = buffer.readUInt32LE(offset + 18)
-      const fileNameLength = buffer.readUInt16LE(offset + 26)
-      const extraLength = buffer.readUInt16LE(offset + 28)
-      const fileName = buffer.toString('utf8', offset + 30, offset + 30 + fileNameLength)
-      const dataStart = offset + 30 + fileNameLength + extraLength
-      const dataEnd = dataStart + compressedSize
-
-      if (fileName === entryName) {
-        const chunk = buffer.subarray(dataStart, dataEnd)
-        if (compressionMethod === 0) {
-          return chunk.toString('utf8')
-        }
-        if (compressionMethod === 8) {
-          return inflateRawSync(chunk).toString('utf8')
-        }
-        throw new Error(`Unsupported ZIP compression method: ${compressionMethod}`)
-      }
-
-      offset = dataEnd
-    }
-
-    throw new Error(`ZIP entry not found: ${entryName}`)
-  }
-
-  private escapeHtml(value: string): string {
-    return value
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
+    return extractAttachmentText(attachment.extension, () => this.fileSystem.readBuffer(projectPath, attachment.relativePath))
   }
 
   private mergeMarkdownBodies(
@@ -1258,17 +1111,34 @@ export class ProjectService {
     }
   }
 
+  /**
+   * Raw bytes of a file the project keeps under `assets/` (attachments, research PDFs), for viewers
+   * that render in the renderer, such as the PDF viewer. Nothing outside `assets/` is readable here.
+   */
+  public async readAttachmentBytes(input: ReadAttachmentBytesRequest): Promise<ReadAttachmentBytesResponse> {
+    const normalized = path.posix.normalize(input.relativePath.replace(/\\/g, '/'))
+    if (!normalized.startsWith(`${ASSETS_RELATIVE_DIRECTORY}/`) || normalized.split('/').includes('..')) {
+      throw new Error(`Only files under ${ASSETS_RELATIVE_DIRECTORY}/ can be read: ${input.relativePath}`)
+    }
+    const details = await this.fileSystem.statEntry(input.projectPath, normalized)
+    if (!details.isFile() || details.size > MAX_ATTACHMENT_SIZE_BYTES) {
+      throw new Error(`File not readable for preview: ${input.relativePath}`)
+    }
+    const data = await this.fileSystem.readBuffer(input.projectPath, normalized)
+    return { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }
+  }
+
   public async absorbBinderNode(input: AbsorbBinderNodeRequest): Promise<AbsorbBinderNodeResponse> {
     const binder = validateBinderDocument(await this.fileSystem.readJson(input.projectPath, 'binder.json'))
     const sourceNode = this.findNode(binder.nodes, input.sourceNodeId)
     const targetNode = this.findDocumentNode(binder.nodes, input.targetDocumentId)
 
     if (sourceNode.type !== 'document' || !sourceNode.path || !sourceNode.documentId) {
-      throw new Error('Solo note e appunti documentali possono essere trasferiti.')
+      throw new UserFacingError('transfer-notes-only')
     }
 
     if (!this.isSupportDocumentPath(sourceNode.path)) {
-      throw new Error('Il trascinamento verso un nodo e consentito solo per note e appunti del writing hub.')
+      throw new UserFacingError('transfer-notes-only')
     }
 
     const sourceDocument = this.parseDocument(sourceNode, await this.fileSystem.readText(input.projectPath, sourceNode.path))
@@ -1353,33 +1223,6 @@ export class ProjectService {
     })
   }
 
-  private async ensureDefaultExportProfiles(projectPath: string, templateId: ProjectTemplateId): Promise<void> {
-    if (!(templateId in projectTemplates)) {
-      return
-    }
-
-    for (const profile of getDefaultExportProfiles(templateId)) {
-      const profilePath = `exports/profiles/${profile.id}.json`
-      const exists = await this.fileSystem
-        .readJson(projectPath, profilePath)
-        .then(() => true)
-        .catch(() => false)
-      if (!exists) {
-        await this.fileSystem.writeJson(projectPath, profilePath, profile)
-      }
-    }
-
-    for (const [assetPath, content] of Object.entries(defaultExportProfileAssets)) {
-      const exists = await this.fileSystem
-        .readText(projectPath, assetPath)
-        .then(() => true)
-        .catch(() => false)
-      if (!exists) {
-        await this.fileSystem.writeText(projectPath, assetPath, content)
-      }
-    }
-  }
-
   private buildBinderPath(nodes: BinderNode[], nodeId: string): string[] {
     const parentByChild = new Map<string, string>()
     for (const node of nodes) {
@@ -1435,7 +1278,7 @@ export class ProjectService {
   private findDocumentNode(nodes: BinderNode[], documentId: string): BinderNode {
     const node = nodes.find((candidate) => candidate.documentId === documentId)
     if (!node || node.type !== 'document' || !node.path) {
-      throw new Error(`Documento non trovato: ${documentId}`)
+      throw new UserFacingError('document-not-found', {}, documentId)
     }
     return node
   }
@@ -1539,8 +1382,7 @@ export class ProjectService {
   }
 
   private countWords(value: string): number {
-    return value
-      .trim()
+    return stripTextMarks(value)
       .split(/\s+/)
       .filter(Boolean).length
   }
@@ -1617,7 +1459,7 @@ export class ProjectService {
   private findNode(nodes: BinderNode[], nodeId: string): BinderNode {
     const node = nodes.find((candidate) => candidate.id === nodeId)
     if (!node) {
-      throw new Error(`Nodo non trovato: ${nodeId}`)
+      throw new UserFacingError('node-not-found', {}, nodeId)
     }
 
     return node
@@ -1633,9 +1475,10 @@ export class ProjectService {
       projectTitle: string
       language: string
       authorProfile: CreateProjectRequest['authorProfile']
-    }
+    },
+    language = context?.language ?? 'en-US'
   ): DocumentRecord {
-    const body = blueprint && context ? blueprint.body(context) : this.createInitialBody(node.title, template)
+    const body = blueprint && context ? blueprint.body(context) : createInitialDocumentBody(node.title, template, language)
     const isSupportDocument =
       blueprint?.includeInExport === false || template === 'notes' || (node.path ?? '').startsWith('research/notes/')
     const authoredBlocks = authorId
@@ -1670,20 +1513,14 @@ export class ProjectService {
     }
   }
 
-  private createInitialBody(title: string, template: 'blank' | 'chapter' | 'notes' | 'scene'): string {
-    if (template === 'chapter') {
-      return `# ${title}\n\n## Obiettivo\n\n## Sviluppo\n\n## Chiusura\n`
+  /** The language new pages of this project are written in; English when the project does not say. */
+  private async readProjectLanguage(projectPath: string): Promise<string> {
+    try {
+      const project = (await this.fileSystem.readJson(projectPath, 'project.json')) as { defaultLanguage?: unknown }
+      return typeof project.defaultLanguage === 'string' ? project.defaultLanguage : 'en-US'
+    } catch {
+      return 'en-US'
     }
-
-    if (template === 'notes') {
-      return `# ${title}\n\n- Punto chiave\n- Fonte\n- Da approfondire\n`
-    }
-
-    if (template === 'scene') {
-      return `# ${title}\n\n## Contesto\n\n## Azione\n\n## Esito\n`
-    }
-
-    return `# ${title}\n`
   }
 
   private async createDuplicatedDocument(
@@ -1729,34 +1566,7 @@ export class ProjectService {
       }
     }
 
-    const frontmatterLines = parts[1]
-      .trim()
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-
-    const frontmatter: Record<string, string | boolean | string[]> = {}
-    for (const line of frontmatterLines) {
-      const separatorIndex = line.indexOf(':')
-      if (separatorIndex === -1) {
-        continue
-      }
-
-      const key = line.slice(0, separatorIndex).trim()
-      const rawValue = line.slice(separatorIndex + 1).trim()
-
-      if (rawValue === 'true' || rawValue === 'false') {
-        frontmatter[key] = rawValue === 'true'
-      } else if (rawValue.startsWith('[') && rawValue.endsWith(']')) {
-        frontmatter[key] = rawValue
-          .slice(1, -1)
-          .split(',')
-          .map((item) => item.trim())
-          .filter(Boolean)
-      } else {
-        frontmatter[key] = rawValue
-      }
-    }
+    const frontmatter = parseFrontmatterBlock(parts[1])
 
     return {
       documentId: node.documentId ?? node.id,
@@ -1802,29 +1612,20 @@ export class ProjectService {
     return candidate
   }
 
-  private slugify(value: string): string {
-    return value
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-  }
-
   public async importImageAsset(input: ImportImageAssetRequest): Promise<ImportImageAssetResponse> {
     this.fileSystem.assertProjectPath(input.projectPath)
     const extension = path.extname(input.sourcePath).replace(/^\./, '').toLowerCase()
 
     if (!ALLOWED_IMAGE_EXTENSIONS.has(extension)) {
-      throw new Error(`Unsupported image format: .${extension}. Allowed: ${[...ALLOWED_IMAGE_EXTENSIONS].join(', ')}.`)
+      throw new UserFacingError('image-format', { extension, allowed: [...ALLOWED_IMAGE_EXTENSIONS].join(', ') })
     }
 
     const sourceStats = await stat(input.sourcePath)
     if (!sourceStats.isFile()) {
-      throw new Error('Source path is not a file.')
+      throw new UserFacingError('image-not-file')
     }
     if (sourceStats.size > MAX_IMAGE_SIZE_BYTES) {
-      throw new Error(`Image exceeds maximum size of ${MAX_IMAGE_SIZE_BYTES / (1024 * 1024)} MB.`)
+      throw new UserFacingError('image-too-large', { size: String(MAX_IMAGE_SIZE_BYTES / (1024 * 1024)) })
     }
 
     const buffer = await readFile(input.sourcePath)

@@ -88,7 +88,7 @@ test.describe('FASE 5 project template creation', () => {
 
       try {
         electronApp = await electron.launch({
-          args: ['--no-sandbox', appEntryPath],
+          args: ['--no-sandbox', '--lang=en-US', appEntryPath],
           env: {
             ...process.env,
             ELECTRON_DISABLE_SANDBOX: '1',

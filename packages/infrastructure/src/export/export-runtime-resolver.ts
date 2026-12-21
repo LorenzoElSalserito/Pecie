@@ -5,7 +5,8 @@ import {
   type ExportRuntimeCapabilityId,
   type ExportRuntimeManifest,
   type GetRuntimeCapabilitiesResponse,
-  type RuntimeCapabilityReport
+  type RuntimeCapabilityReport,
+  UserFacingError
 } from '@pecie/schemas'
 import { exportRuntimeCapabilities } from '@pecie/domain'
 
@@ -117,7 +118,7 @@ export class ExportRuntimeResolver {
     if (request.allowSystemFallback && this.allowsSystemFallback(registryEntry.distribution)) {
       const systemPath = await this.findSystemExecutable(registryEntry.executableBasename)
       if (!systemPath) {
-        throw new Error(`Runtime export capability non disponibile: ${request.capabilityId}.`)
+        throw new UserFacingError('export-component-missing', { component: request.capabilityId })
       }
 
       return {
@@ -127,7 +128,7 @@ export class ExportRuntimeResolver {
       }
     }
 
-    throw new Error(`Runtime export capability non disponibile: ${request.capabilityId}.`)
+    throw new UserFacingError('export-component-missing', { component: request.capabilityId })
   }
 
   private allowsSystemFallback(distribution: RuntimeCapabilityReport['distribution']): boolean {
@@ -183,7 +184,7 @@ export class ExportRuntimeResolver {
 
   private parseManifest(value: unknown): ExportRuntimeManifest {
     if (!value || typeof value !== 'object') {
-      throw new Error('Manifest runtime export non valido.')
+      throw new Error('Invalid export runtime manifest.')
     }
 
     const manifest = value as Record<string, unknown>
@@ -194,7 +195,7 @@ export class ExportRuntimeResolver {
       typeof manifest.arch !== 'string' ||
       !Array.isArray(manifest.bundledCapabilities)
     ) {
-      throw new Error('Manifest runtime export non valido.')
+      throw new Error('Invalid export runtime manifest.')
     }
 
     for (const entry of manifest.bundledCapabilities) {
@@ -208,7 +209,7 @@ export class ExportRuntimeResolver {
         typeof entry.byteSize !== 'number' ||
         typeof entry.verification !== 'string'
       ) {
-        throw new Error('Manifest runtime export non valido.')
+        throw new Error('Invalid export runtime manifest.')
       }
     }
 

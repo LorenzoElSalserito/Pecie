@@ -1,4 +1,5 @@
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import type {
@@ -8,6 +9,7 @@ import type {
   BinderDocument,
   BinderNode,
   GetPreviewModeResponse,
+  PreviewMode,
   SetPreviewModeRequest,
   SetPreviewModeResponse,
   SaveAppSettingsRequest,
@@ -15,12 +17,68 @@ import type {
   SupportedLocale
 } from '@pecie/schemas'
 import { normalizeFontPreference, validateBinderDocument } from '@pecie/schemas'
-import type { PreviewMode } from '@pecie/schemas'
 
 import { ProjectFileSystem } from '../fs/project-file-system'
 import { MonthlySupportService } from './monthly-support-service'
 
 const SETTINGS_FILENAME = 'app-settings.json'
+const THEMES = ['light', 'dark', 'system'] as const
+const UI_ZOOMS = [10, 25, 50, 75, 100, 125, 150] as const
+const AUTHOR_ROLES = ['student', 'researcher', 'writer', 'editor', 'author'] as const
+const LOCALES = ['it-IT', 'en-US', 'de-DE', 'es-ES', 'fr-FR', 'nl-NL', 'pl-PL', 'pt-PT'] as const
+const PREVIEW_MODES = ['ultra-performance', 'performance', 'full'] as const
+
+function oneOf<const T>(allowed: readonly T[], value: unknown, fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback
+}
+
+function stringList(value: unknown, options: { nonBlank?: boolean } = {}): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === 'string' && (!options.nonBlank || item.trim().length > 0))
+}
+
+function openedAtEntries(value: unknown, recentPaths: string[]): Record<string, string> {
+  if (!value || typeof value !== 'object') return {}
+  const entries = Object.entries(value as Record<string, unknown>).filter(
+    (entry): entry is [string, string] => recentPaths.includes(entry[0]) && typeof entry[1] === 'string' && !Number.isNaN(Date.parse(entry[1]))
+  )
+  return Object.fromEntries(entries)
+}
+
+function without(list: string[] | undefined, item: string): string[] {
+  return (list ?? []).filter((entry) => entry !== item)
+}
+
+type PreviewSettings = AppSettings['preview']
+
+/** Keeps the page-marker entries that name both a project and a profile. */
+function normalizePageMarkerEntries(entries: unknown): PreviewSettings['pageMarkers']['byProjectAndProfile'] {
+  if (!entries || typeof entries !== 'object') return {}
+  return Object.fromEntries(
+    Object.entries(entries as PreviewSettings['pageMarkers']['byProjectAndProfile']).flatMap(([key, value]) => {
+      if (!value || typeof value !== 'object') return []
+      const projectId = typeof value.projectId === 'string' ? value.projectId.trim() : ''
+      const profileId = typeof value.profileId === 'string' ? value.profileId.trim() : ''
+      if (!projectId || !profileId) return []
+      return [[key, { projectId, profileId, showPageMarkers: value.showPageMarkers !== false }]]
+    })
+  )
+}
+
+/** Keeps the export-preview entries that name a profile. */
+function normalizeExportPreviewEntries(entries: unknown): PreviewSettings['exportPreview']['byProfile'] {
+  if (!entries || typeof entries !== 'object') return {}
+  return Object.fromEntries(
+    Object.entries(entries as PreviewSettings['exportPreview']['byProfile']).flatMap(([key, value]) => {
+      if (!value || typeof value !== 'object') return []
+      const profileId = typeof value.profileId === 'string' ? value.profileId.trim() : ''
+      if (!profileId) return []
+      const lastDisclosureShownForMode = oneOf(PREVIEW_MODES, value.lastDisclosureShownForMode, null)
+      return [[key, { profileId, showPreviewBeforeSave: value.showPreviewBeforeSave === true, lastDisclosureShownForMode }]]
+    })
+  )
+}
+
 export class AppSettingsService {
   private readonly fileSystem = new ProjectFileSystem()
   private readonly monthlySupport: MonthlySupportService
@@ -57,7 +115,8 @@ export class AppSettingsService {
       settings,
       defaults,
       firstRun: !fileExists || !settings.authorProfile.name.trim(),
-      quickResume: await this.loadQuickResume(settings.recentProjectPaths[0])
+      quickResume: await this.loadQuickResume(settings.recentProjectPaths[0]),
+      recentProjects: await this.describeRecentProjects(settings)
     }
   }
 
@@ -105,52 +164,50 @@ export class AppSettingsService {
     }
   }
 
-  public async rememberProject(projectPath: string): Promise<void> {
-    const current = (await this.readSettings()) ?? this.normalizeSettings()
-    const projectDirectory = path.dirname(projectPath)
-    const recentProjectPaths = [projectPath, ...(current.recentProjectPaths ?? []).filter((item) => item !== projectPath)]
+  /** Interface language, read without the side effects of `bootstrap`. */
+  public async getLocale(): Promise<SupportedLocale> {
+    return this.normalizeSettings((await this.readSettings()) ?? undefined).locale
+  }
 
-    await this.persist(
-      this.normalizeSettings({
-        ...current,
-        workspaceDirectory: projectDirectory,
-        recentProjectPaths,
-        archivedProjectPaths: (current.archivedProjectPaths ?? []).filter((item) => item !== projectPath)
-      })
-    )
+  /** Current author profile, read without the side effects of `bootstrap`. */
+  public async getAuthorProfile(): Promise<AppSettings['authorProfile']> {
+    return this.normalizeSettings((await this.readSettings()) ?? undefined).authorProfile
+  }
+
+  public async rememberProject(projectPath: string): Promise<void> {
+    await this.updateSettings((current) => ({
+      workspaceDirectory: path.dirname(projectPath),
+      recentProjectPaths: [projectPath, ...without(current.recentProjectPaths, projectPath)],
+      recentProjectOpenedAt: { ...current.recentProjectOpenedAt, [projectPath]: new Date().toISOString() },
+      archivedProjectPaths: without(current.archivedProjectPaths, projectPath)
+    }))
   }
 
   public async archiveProject(projectPath: string, archivedPath: string): Promise<void> {
-    const current = (await this.readSettings()) ?? this.normalizeSettings()
-    await this.persist(
-      this.normalizeSettings({
-        ...current,
-        recentProjectPaths: (current.recentProjectPaths ?? []).filter((item) => item !== projectPath),
-        archivedProjectPaths: [archivedPath, ...(current.archivedProjectPaths ?? []).filter((item) => item !== archivedPath)]
-      })
-    )
+    await this.updateSettings((current) => ({
+      recentProjectPaths: without(current.recentProjectPaths, projectPath),
+      archivedProjectPaths: [archivedPath, ...without(current.archivedProjectPaths, archivedPath)]
+    }))
   }
 
   public async restoreProject(projectPath: string, restoredPath: string): Promise<void> {
-    const current = (await this.readSettings()) ?? this.normalizeSettings()
-    await this.persist(
-      this.normalizeSettings({
-        ...current,
-        archivedProjectPaths: (current.archivedProjectPaths ?? []).filter((item) => item !== projectPath),
-        recentProjectPaths: [restoredPath, ...(current.recentProjectPaths ?? []).filter((item) => item !== restoredPath)]
-      })
-    )
+    await this.updateSettings((current) => ({
+      archivedProjectPaths: without(current.archivedProjectPaths, projectPath),
+      recentProjectPaths: [restoredPath, ...without(current.recentProjectPaths, restoredPath)]
+    }))
   }
 
   public async removeProject(projectPath: string): Promise<void> {
+    await this.updateSettings((current) => ({
+      recentProjectPaths: without(current.recentProjectPaths, projectPath),
+      archivedProjectPaths: without(current.archivedProjectPaths, projectPath)
+    }))
+  }
+
+  /** Reads the stored settings, applies `change` and persists the normalized result. */
+  private async updateSettings(change: (current: Partial<AppSettings>) => Partial<AppSettings>): Promise<void> {
     const current = (await this.readSettings()) ?? this.normalizeSettings()
-    await this.persist(
-      this.normalizeSettings({
-        ...current,
-        recentProjectPaths: (current.recentProjectPaths ?? []).filter((item) => item !== projectPath),
-        archivedProjectPaths: (current.archivedProjectPaths ?? []).filter((item) => item !== projectPath)
-      })
-    )
+    await this.persist(this.normalizeSettings({ ...current, ...change(current) }))
   }
 
   private async readSettings(): Promise<Partial<AppSettings> | null> {
@@ -163,33 +220,20 @@ export class AppSettingsService {
   }
 
   private normalizeSettings(candidate?: Partial<AppSettings>): AppSettings {
-    const locale = this.normalizeLocale(candidate?.locale ?? candidate?.authorProfile?.preferredLanguage ?? 'en-US')
+    // A first start follows the system language when Pecie speaks it.
+    const locale = this.normalizeLocale(candidate?.locale ?? candidate?.authorProfile?.preferredLanguage ?? this.systemLocale)
     const authorProfile = this.normalizeAuthorProfile(candidate?.authorProfile, locale)
 
     return {
       workspaceDirectory: candidate?.workspaceDirectory?.trim() || path.join(this.documentsDirectory, 'Pecie'),
       locale,
-      theme: candidate?.theme === 'light' || candidate?.theme === 'dark' || candidate?.theme === 'system'
-        ? candidate.theme
-        : 'system',
+      theme: oneOf(THEMES, candidate?.theme, 'system'),
       fontPreference: normalizeFontPreference(candidate?.fontPreference),
-      uiZoom:
-        candidate?.uiZoom === 10 ||
-        candidate?.uiZoom === 25 ||
-        candidate?.uiZoom === 50 ||
-        candidate?.uiZoom === 75 ||
-        candidate?.uiZoom === 100 ||
-        candidate?.uiZoom === 125 ||
-        candidate?.uiZoom === 150
-          ? candidate.uiZoom
-          : 100,
+      uiZoom: oneOf(UI_ZOOMS, candidate?.uiZoom, 100),
       expertModeEnabled: candidate?.expertModeEnabled === true,
-      recentProjectPaths: Array.isArray(candidate?.recentProjectPaths)
-        ? candidate.recentProjectPaths.filter((item): item is string => typeof item === 'string')
-        : [],
-      archivedProjectPaths: Array.isArray(candidate?.archivedProjectPaths)
-        ? candidate.archivedProjectPaths.filter((item): item is string => typeof item === 'string')
-        : [],
+      recentProjectPaths: stringList(candidate?.recentProjectPaths),
+      recentProjectOpenedAt: openedAtEntries(candidate?.recentProjectOpenedAt, stringList(candidate?.recentProjectPaths)),
+      archivedProjectPaths: stringList(candidate?.archivedProjectPaths),
       authorProfile: {
         ...authorProfile,
         preferredLanguage: locale
@@ -205,77 +249,16 @@ export class AppSettingsService {
               }
             : {},
         pageMarkers: {
-          byProjectAndProfile:
-            candidate?.preview?.pageMarkers?.byProjectAndProfile &&
-            typeof candidate.preview.pageMarkers.byProjectAndProfile === 'object'
-              ? Object.fromEntries(
-                  Object.entries(candidate.preview.pageMarkers.byProjectAndProfile).flatMap(([key, value]) => {
-                    if (!value || typeof value !== 'object') {
-                      return []
-                    }
-                    const projectId = typeof value.projectId === 'string' ? value.projectId.trim() : ''
-                    const profileId = typeof value.profileId === 'string' ? value.profileId.trim() : ''
-                    if (!projectId || !profileId) {
-                      return []
-                    }
-                    return [
-                      [
-                        key,
-                        {
-                          projectId,
-                          profileId,
-                          showPageMarkers: value.showPageMarkers !== false
-                        }
-                      ]
-                    ]
-                  })
-                )
-              : {}
+          byProjectAndProfile: normalizePageMarkerEntries(candidate?.preview?.pageMarkers?.byProjectAndProfile)
         },
         exportPreview: {
-          byProfile:
-            candidate?.preview?.exportPreview?.byProfile && typeof candidate.preview.exportPreview.byProfile === 'object'
-              ? Object.fromEntries(
-                  Object.entries(candidate.preview.exportPreview.byProfile).flatMap(([key, value]) => {
-                    if (!value || typeof value !== 'object') {
-                      return []
-                    }
-
-                    const profileId = typeof value.profileId === 'string' ? value.profileId.trim() : ''
-                    if (!profileId) {
-                      return []
-                    }
-
-                    const lastDisclosureShownForMode =
-                      value.lastDisclosureShownForMode === 'ultra-performance' ||
-                      value.lastDisclosureShownForMode === 'performance' ||
-                      value.lastDisclosureShownForMode === 'full'
-                        ? value.lastDisclosureShownForMode
-                        : null
-
-                    return [
-                      [
-                        key,
-                        {
-                          profileId,
-                          showPreviewBeforeSave: value.showPreviewBeforeSave === true,
-                          lastDisclosureShownForMode
-                        }
-                      ]
-                    ]
-                  })
-                )
-              : {},
+          byProfile: normalizeExportPreviewEntries(candidate?.preview?.exportPreview?.byProfile),
           globalDefault: false
         }
       },
       tutorialProgress: {
-        completedTutorialIds: Array.isArray(candidate?.tutorialProgress?.completedTutorialIds)
-          ? candidate.tutorialProgress.completedTutorialIds.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-          : [],
-        skippedTutorialIds: Array.isArray(candidate?.tutorialProgress?.skippedTutorialIds)
-          ? candidate.tutorialProgress.skippedTutorialIds.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-          : [],
+        completedTutorialIds: stringList(candidate?.tutorialProgress?.completedTutorialIds, { nonBlank: true }),
+        skippedTutorialIds: stringList(candidate?.tutorialProgress?.skippedTutorialIds, { nonBlank: true }),
         lastTutorialId:
           typeof candidate?.tutorialProgress?.lastTutorialId === 'string' && candidate.tutorialProgress.lastTutorialId.trim().length > 0
             ? candidate.tutorialProgress.lastTutorialId.trim()
@@ -303,13 +286,7 @@ export class AppSettingsService {
   private normalizeAuthorProfile(candidate: Partial<AuthorProfile> | undefined, locale: SupportedLocale): AuthorProfile {
     return {
       name: candidate?.name?.trim() || '',
-      role:
-        candidate?.role === 'researcher' ||
-        candidate?.role === 'writer' ||
-        candidate?.role === 'editor' ||
-        candidate?.role === 'author'
-          ? candidate.role
-          : 'student',
+      role: oneOf(AUTHOR_ROLES, candidate?.role, 'student'),
       institutionName: candidate?.institutionName?.trim() || undefined,
       department: candidate?.department?.trim() || undefined,
       preferredLanguage: this.normalizeLocale(candidate?.preferredLanguage ?? locale)
@@ -318,36 +295,42 @@ export class AppSettingsService {
 
   private normalizeLocale(locale: string): SupportedLocale {
     const normalizedLocale = locale.toLowerCase()
-
-    if (normalizedLocale.startsWith('it')) {
-      return 'it-IT'
-    }
-    if (normalizedLocale.startsWith('en')) {
-      return 'en-US'
-    }
-    if (normalizedLocale.startsWith('de')) {
-      return 'de-DE'
-    }
-    if (normalizedLocale.startsWith('es')) {
-      return 'es-ES'
-    }
-    if (normalizedLocale.startsWith('fr')) {
-      return 'fr-FR'
-    }
-    if (normalizedLocale.startsWith('pt')) {
-      return 'pt-PT'
-    }
-
-    return 'en-US'
+    return LOCALES.find((supported) => normalizedLocale.startsWith(supported.slice(0, 2).toLowerCase())) ?? 'en-US'
   }
 
   private normalizePreviewMode(mode: string | undefined): PreviewMode {
-    return mode === 'ultra-performance' || mode === 'full' ? mode : 'performance'
+    return oneOf(PREVIEW_MODES, mode, 'performance')
   }
 
   private async persist(settings: AppSettings): Promise<void> {
     await mkdir(this.userDataDirectory, { recursive: true })
-    await writeFile(this.getSettingsPath(), JSON.stringify(settings, null, 2), 'utf8')
+    // Write then rename: a crash mid-write (settings are saved after every document save) must
+    // never leave a truncated file that would reset the user's preferences and recent projects.
+    // The temporary name is unique because saves from different IPC calls can overlap.
+    const settingsPath = this.getSettingsPath()
+    const temporaryPath = `${settingsPath}.${process.pid}.${randomUUID()}.tmp`
+    try {
+      await writeFile(temporaryPath, JSON.stringify(settings, null, 2), 'utf8')
+      await rename(temporaryPath, settingsPath)
+    } catch (error) {
+      await rm(temporaryPath, { force: true })
+      throw error
+    }
+  }
+
+  /** Title and availability of each recent project, so the launcher can flag the ones that moved or vanished. */
+  private async describeRecentProjects(settings: AppSettings): Promise<AppBootstrapResponse['recentProjects']> {
+    return Promise.all(
+      settings.recentProjectPaths.map(async (projectPath) => {
+        const lastOpenedAt = settings.recentProjectOpenedAt?.[projectPath]
+        const available = projectPath.endsWith('.pe') && (await stat(projectPath).then((entry) => entry.isDirectory(), () => false))
+        if (!available) return { projectPath, available, lastOpenedAt }
+        // A damaged project stays openable (opening it offers recovery); it only loses its title here.
+        const manifest = await this.fileSystem.readJson<{ title?: unknown }>(projectPath, 'manifest.json').catch(() => null)
+        const title = typeof manifest?.title === 'string' && manifest.title.trim() ? manifest.title.trim() : undefined
+        return { projectPath, available, title, lastOpenedAt }
+      })
+    )
   }
 
   private async loadQuickResume(projectPath?: string): Promise<AppBootstrapResponse['quickResume']> {

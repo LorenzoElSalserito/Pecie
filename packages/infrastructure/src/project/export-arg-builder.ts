@@ -1,3 +1,6 @@
+import path from 'node:path'
+
+import { UserFacingError } from '@pecie/schemas'
 import {
   type CitationProfile,
   type ExportFormat,
@@ -23,6 +26,9 @@ export const exportFormats = {
 
 const FORMATS_INFERRED_FROM_OUTPUT_EXTENSION: ReadonlySet<ExportFormat> = new Set(['pdf', 'docx', 'odt', 'rtf'])
 
+/** Formats Pandoc writes as a fragment unless it is asked for a whole document. */
+const WHOLE_DOCUMENT_FORMATS: ReadonlySet<ExportFormat> = new Set(['rtf', 'html', 'latex', 'jats', 'tei'])
+
 export function toExportProfileFilename(profileId: string): string {
   const normalized = profileId
     .trim()
@@ -41,7 +47,7 @@ export async function readCitationProfile(
   try {
     return validateCitationProfile(await fileSystem.readJson(projectPath, sourcePath))
   } catch {
-    throw new Error(`Profilo export: citation profile non trovato o non valido (${sourcePath}).`)
+    throw new UserFacingError('citation-profile-invalid', {}, sourcePath)
   }
 }
 
@@ -76,6 +82,14 @@ export async function resolveCitationPandocArgs(
   return args
 }
 
+/** The theme of a DOCX or ODT profile when it is a document of the same format: the export takes its page and styles. */
+export function referenceDocument(profile: Pick<ExportProfile, 'format' | 'theme'>): string | undefined {
+  const isReference =
+    (profile.format === 'docx' || profile.format === 'odt') &&
+    path.extname(profile.theme ?? '').toLowerCase() === `.${profile.format}`
+  return isReference ? profile.theme : undefined
+}
+
 export interface BuildPandocArgsInput {
   fileSystem: ProjectFileSystem
   projectPath: string
@@ -84,15 +98,29 @@ export interface BuildPandocArgsInput {
   profile: ExportProfile
   citationProfileOverride?: string
   pdfEngineExecutablePath?: string
+  /** Stylesheet with the bundled typefaces, read by WeasyPrint before the theme. */
+  fontCssPath?: string
+  /** Stylesheet that gives variable fonts their widths, read by WeasyPrint after every other. */
+  fontWidthsCssPath?: string
+  /** Files made from the page masters of a pack. */
+  pageLayout?: { cssPath: string; templatePath: string; toc: boolean; bibliographyTitle?: string }
+  /** Files made from the named text styles the document uses. */
+  textStyles?: { cssPath?: string; headerPath?: string; filterPath?: string; referencePath?: string }
 }
 
 export async function buildPandocArgs(input: BuildPandocArgsInput): Promise<string[]> {
-  const { fileSystem, projectPath, inputPath, outputPath, profile, citationProfileOverride, pdfEngineExecutablePath } = input
+  const { fileSystem, projectPath, inputPath, outputPath, profile, citationProfileOverride, pdfEngineExecutablePath, fontCssPath, fontWidthsCssPath, pageLayout, textStyles = {} } = input
   const formatConfig = exportFormats[profile.format]
   const args = [inputPath, '-f', 'markdown+citations', '-o', outputPath]
 
   if (!FORMATS_INFERRED_FROM_OUTPUT_EXTENSION.has(profile.format)) {
     args.push('-t', formatConfig.pandocTo)
+  }
+
+  if (WHOLE_DOCUMENT_FORMATS.has(profile.format)) {
+    // Without it Pandoc writes only the content: no title, author, language or encoding, and an RTF file opens as a
+    // page of codes. A template of the profile still takes the place of Pandoc's own.
+    args.push('--standalone')
   }
 
   if (profile.engine) {
@@ -101,16 +129,52 @@ export async function buildPandocArgs(input: BuildPandocArgsInput): Promise<stri
 
   if (profile.engine === 'weasyprint') {
     args.push('--standalone')
+    if (fontCssPath) {
+      args.push('--css', fontCssPath)
+    }
+    if (textStyles.cssPath) {
+      args.push('--css', textStyles.cssPath)
+    }
     if (profile.theme) {
       args.push('--css', fileSystem.resolveProjectPath(projectPath, profile.theme))
     }
+  }
+
+  if (pageLayout) {
+    // After the theme, so that the pages of the layout win over the ones a theme sets.
+    args.push('--css', pageLayout.cssPath, '--template', pageLayout.templatePath, '--section-divs')
+    if (pageLayout.bibliographyTitle) {
+      args.push('-M', `reference-section-title=${pageLayout.bibliographyTitle}`)
+    }
+  }
+
+  if (fontWidthsCssPath) {
+    args.push('--css', fontWidthsCssPath)
+  }
+
+  const reference = referenceDocument(profile)
+  if (textStyles.referencePath) {
+    args.push('--reference-doc', textStyles.referencePath)
+  } else if (reference) {
+    args.push('--reference-doc', fileSystem.resolveProjectPath(projectPath, reference))
+  }
+  if (textStyles.filterPath) {
+    args.push('--lua-filter', textStyles.filterPath)
+  }
+  if (textStyles.headerPath) {
+    args.push('--include-in-header', textStyles.headerPath)
+  }
+
+  if (profile.format === 'txt') {
+    // Lines stay as written, as in plain text without a template.
+    args.push('--wrap=preserve')
   }
 
   if (profile.template) {
     args.push('--template', fileSystem.resolveProjectPath(projectPath, profile.template))
   }
 
-  if (profile.toc) {
+  if (pageLayout ? pageLayout.toc : profile.toc) {
     args.push('--toc')
   }
 

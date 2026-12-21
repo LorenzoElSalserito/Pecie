@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type {
   AttachmentRecord,
@@ -11,27 +11,39 @@ import type {
   ResearchNoteRecord,
   RestoreDocumentResponse
 } from '@pecie/schemas'
+import { Button, Icon } from '@pecie/ui'
 
 import { useBinderSelection } from '../hooks/useBinderSelection'
 import { t } from '../i18n'
+import { savePendingText } from '../hooks/pending-saves'
 import { BinderPanel } from './BinderPanel'
 import { ContextPanel } from './ContextPanel'
 import { CorkboardView } from './CorkboardView'
 import { EditorSurface } from './EditorSurface'
+import { ExpertToolsDialog } from './ExpertToolsDialog'
 import { GlobalSearchDialog } from './GlobalSearchDialog'
 import { HistoryDiffDialog } from './HistoryDiffDialog'
 import { OutlinerView } from './OutlinerView'
+import { ReferencePane } from './reference/ReferencePane'
 import { ResearchView } from './ResearchView'
 import { ResizeHandle } from './ResizeHandle'
 import { ScriveningsView } from './ScriveningsView'
 import { TimelineView } from './TimelineView'
-import type { PageMarkersSummary, WorkspaceProps, WorkspaceViewMode } from './types'
+import type { PageMarkersSummary, WorkspaceDocumentSummary, WorkspaceProps, WorkspaceViewMode } from './types'
 import { WorkspaceHeader } from './WorkspaceHeader'
+import { getWordCount, computeBacklinks, describeError, flattenVisibleNodes, timelineEventLabel, wikiLinkTargets } from './utils'
 
 const DEFAULT_BINDER_WIDTH = 280
 const DEFAULT_CONTEXT_WIDTH = 300
 const MIN_PANEL_WIDTH = 200
 const MAX_PANEL_WIDTH = 480
+const DEFAULT_REFERENCE_WIDTH = 480
+const MIN_REFERENCE_WIDTH = 320
+const MAX_REFERENCE_WIDTH = 960
+
+function clampReferenceWidth(width: number): number {
+  return Math.max(MIN_REFERENCE_WIDTH, Math.min(MAX_REFERENCE_WIDTH, width))
+}
 
 const milestoneThresholds = [1000, 5000, 10000, 25000, 50000] as const
 
@@ -49,7 +61,6 @@ export function Workspace({
   onUpdateAppSettings,
   onManualDocumentSaved,
   onNotify,
-  onPreviewAttachment,
   onOpenGuide,
   onBackToProjects,
   onManageProjects,
@@ -77,6 +88,9 @@ export function Workspace({
   const [ingestedDocumentId, setIngestedDocumentId] = useState<string | null>(null)
   const [binderWidth, setBinderWidth] = useState(DEFAULT_BINDER_WIDTH)
   const [contextWidth, setContextWidth] = useState(DEFAULT_CONTEXT_WIDTH)
+  const [referenceWidth, setReferenceWidth] = useState(DEFAULT_REFERENCE_WIDTH)
+  /** Attachment open in the reference panel beside the main view. */
+  const [referenceAttachment, setReferenceAttachment] = useState<AttachmentRecord | null>(null)
   const [timeline, setTimeline] = useState<ListTimelineResponse | null>(null)
   const [timelineLoading, setTimelineLoading] = useState(false)
   const [researchNotes, setResearchNotes] = useState<ResearchNoteRecord[]>([])
@@ -85,6 +99,8 @@ export function Workspace({
   const [selectedResearchNoteId, setSelectedResearchNoteId] = useState<string | null>(null)
   const [selectedResearchPdfId, setSelectedResearchPdfId] = useState<string | null>(null)
   const [editorReloadToken, setEditorReloadToken] = useState(0)
+  const [expertToolsOpen, setExpertToolsOpen] = useState(false)
+  const [externalImages, setExternalImages] = useState<{ importable: number; dismissed: boolean; busy: boolean } | null>(null)
   const [historyDialogState, setHistoryDialogState] = useState<{
     mode: 'diff' | 'restore'
     title: string
@@ -94,22 +110,29 @@ export function Workspace({
   } | null>(null)
   const [historyDialogBusy, setHistoryDialogBusy] = useState(false)
   const [workspaceView, setWorkspaceView] = useState<WorkspaceViewMode>('editor')
-  const [documentSummaries, setDocumentSummaries] = useState<
-    Array<{
-      nodeId: string
-      documentId: string
-      title: string
-      path: string
-      status: string
-      tags: string[]
-      summary: string
-      includeInExport: boolean
-      updatedAt: string
-      wordCount: number
-      body: string
-    }>
-  >([])
+  const [documentSummaries, setDocumentSummaries] = useState<WorkspaceDocumentSummary[]>([])
   const [editorSelectionRange, setEditorSelectionRange] = useState<{ startOffset: number; endOffset: number } | null>(null)
+
+  // Briefly marks the document that just absorbed a note, so the binder and the editor can show it.
+  const highlightIngestedDocument = (documentId: string): void => {
+    setIngestedDocumentId(documentId)
+    window.setTimeout(() => setIngestedDocumentId((current) => (current === documentId ? null : current)), 1800)
+  }
+
+  useEffect(() => {
+    if (!preferences.focusMode) {
+      return
+    }
+    // Escape leaves focus mode unless something else used it first (a dialog, Monaco's find or suggest box).
+    const handleKeydown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return
+      }
+      setPreferences((current) => ({ ...current, focusMode: false }))
+    }
+    window.addEventListener('keydown', handleKeydown)
+    return () => window.removeEventListener('keydown', handleKeydown)
+  }, [preferences.focusMode])
 
   useEffect(() => {
     setEditorSnapshot('')
@@ -135,11 +158,14 @@ export function Workspace({
     const layoutKey = getLayoutStorageKey(project.projectPath)
     const storedLayout = window.localStorage.getItem(layoutKey)
 
+    setReferenceAttachment(null)
+
     if (!storedLayout) {
       setBinderCollapsed(true)
       setContextCollapsed(true)
       setBinderWidth(DEFAULT_BINDER_WIDTH)
       setContextWidth(DEFAULT_CONTEXT_WIDTH)
+      setReferenceWidth(DEFAULT_REFERENCE_WIDTH)
       return
     }
 
@@ -149,6 +175,7 @@ export function Workspace({
         contextCollapsed?: boolean
         binderWidth?: number
         contextWidth?: number
+        referenceWidth?: number
       }
 
       setBinderCollapsed(parsedLayout.binderCollapsed ?? true)
@@ -163,12 +190,16 @@ export function Workspace({
           ? Math.max(MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, parsedLayout.contextWidth))
           : DEFAULT_CONTEXT_WIDTH
       )
+      setReferenceWidth(
+        typeof parsedLayout.referenceWidth === 'number' ? clampReferenceWidth(parsedLayout.referenceWidth) : DEFAULT_REFERENCE_WIDTH
+      )
     } catch {
       window.localStorage.removeItem(layoutKey)
       setBinderCollapsed(true)
       setContextCollapsed(true)
       setBinderWidth(DEFAULT_BINDER_WIDTH)
       setContextWidth(DEFAULT_CONTEXT_WIDTH)
+      setReferenceWidth(DEFAULT_REFERENCE_WIDTH)
     }
   }, [project.projectPath])
 
@@ -179,10 +210,11 @@ export function Workspace({
         binderCollapsed,
         contextCollapsed,
         binderWidth,
-        contextWidth
+        contextWidth,
+        referenceWidth
       })
     )
-  }, [binderCollapsed, binderWidth, contextCollapsed, contextWidth, project.projectPath])
+  }, [binderCollapsed, binderWidth, contextCollapsed, contextWidth, project.projectPath, referenceWidth])
 
   useEffect(() => {
     if (!selectedNode?.documentId) {
@@ -210,10 +242,16 @@ export function Workspace({
     onSelectionChange(selectedNode)
   }, [onSelectionChange, selectedNode])
 
+  // Each list or import bumps this; an answer from an older request is dropped, so a slow first
+  // listing cannot wipe out files imported while it was still running.
+  const attachmentsRequestRef = useRef(0)
+
   const refreshAttachments = useCallback(async () => {
+    const request = ++attachmentsRequestRef.current
     setAttachmentsLoading(true)
     try {
       const response = await window.pecie.invokeSafe('attachment:list', { projectPath: project.projectPath })
+      if (request !== attachmentsRequestRef.current) return
       setAttachments(response.items)
       setAttachmentsDirectoryPath(response.attachmentsDirectoryPath)
       setMaxAttachmentSizeBytes(response.maxFileSizeBytes)
@@ -313,8 +351,18 @@ export function Workspace({
     void refreshDocumentSummaries()
   }, [refreshDocumentSummaries])
 
+  const openRef = useRef(true)
+  useEffect(() => {
+    openRef.current = true
+    return () => {
+      openRef.current = false
+    }
+  }, [])
+
   const handleDocumentSaved = useCallback(
     (document: DocumentRecord) => {
+      // The last save may end after the project was closed: it must not open it again.
+      if (!openRef.current) return
       onProjectChange({
         ...project,
         binder: {
@@ -339,7 +387,7 @@ export function Workspace({
                     ? document.frontmatter.includeInExport
                     : item.includeInExport,
                 updatedAt: typeof document.frontmatter.updatedAt === 'string' ? document.frontmatter.updatedAt : item.updatedAt,
-                wordCount: document.body.trim() ? document.body.trim().split(/\s+/).length : 0,
+                wordCount: getWordCount(document.body),
                 body: document.body
               }
             : item
@@ -352,6 +400,107 @@ export function Workspace({
   const writingHubNodes = useMemo(
     () => project.binder.nodes.filter((node) => node.type === 'document' && typeof node.path === 'string' && node.path.startsWith('research/notes/')),
     [project.binder.nodes]
+  )
+
+  const binderOrderedDocuments = useMemo(() => {
+    const folderIds = new Set(project.binder.nodes.filter((node) => node.type === 'folder').map((node) => node.id))
+    const summaries = new Map(documentSummaries.map((item) => [item.nodeId, item]))
+    return flattenVisibleNodes(project.binder.nodes, project.binder.rootId, folderIds).flatMap((node) => {
+      const summary = summaries.get(node.id)
+      return summary ? [{ ...summary, depth: node.depth }] : []
+    })
+  }, [documentSummaries, project.binder.nodes, project.binder.rootId])
+
+  // Pages that show images from folders outside the project lose them when the project moves.
+  useEffect(() => {
+    let active = true
+    setExternalImages(null)
+    void window.pecie
+      .invokeSafe('media:normalizeExternalImages', { projectPath: project.projectPath, dryRun: true })
+      .then((response) => {
+        if (active && response.importable > 0) setExternalImages({ importable: response.importable, dismissed: false, busy: false })
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [project.projectPath])
+
+  const bringExternalImagesIn = useCallback(async () => {
+    setExternalImages((current) => (current ? { ...current, busy: true } : current))
+    try {
+      const response = await window.pecie.invokeSafe('media:normalizeExternalImages', { projectPath: project.projectPath, dryRun: false })
+      setExternalImages(null)
+      setEditorReloadToken((current) => current + 1)
+      void refreshDocumentSummaries()
+      onNotify(t(locale, 'externalImagesDone', { count: String(response.imported) }), 'success')
+      if (response.unresolved.length > 0) {
+        onNotify(t(locale, 'externalImagesUnresolved', { count: String(response.unresolved.length) }), 'info')
+      }
+    } catch {
+      setExternalImages((current) => (current ? { ...current, busy: false } : current))
+      onNotify(t(locale, 'externalImagesFailed'), 'error')
+    }
+  }, [locale, onNotify, project.projectPath, refreshDocumentSummaries])
+
+  const openNodeInEditor = useCallback(
+    (nodeId: string) => {
+      setSelectedId(nodeId)
+      setWorkspaceView('editor')
+    },
+    [setSelectedId]
+  )
+
+  const showExternalImagesNotice = Boolean(externalImages && !externalImages.dismissed && !preferences.focusMode)
+
+  const searchMilestones = useMemo(
+    () =>
+      (timeline?.snapshot.events ?? [])
+        .filter((event) => event.kind === 'milestone')
+        .map((event) => ({ id: event.timelineEventId, label: timelineEventLabel(locale, event.label), createdAt: event.createdAt })),
+    [locale, timeline]
+  )
+
+  const backlinks = useMemo(
+    () =>
+      selectedNode?.type === 'document' && selectedNode.documentId
+        ? computeBacklinks(
+            { documentId: selectedNode.documentId, title: selectedNode.title },
+            documentSummaries,
+            researchGraph?.links ?? [],
+            researchNotes
+          )
+        : null,
+    [documentSummaries, researchGraph, researchNotes, selectedNode]
+  )
+
+  /** Pages outside the given nodes whose text links into them: those links stop working on deletion. */
+  const countIncomingTextLinks = useCallback(
+    (nodeIds: Set<string>) => {
+      const titles = new Set(
+        documentSummaries.filter((item) => nodeIds.has(item.nodeId)).map((item) => item.title.trim().toLocaleLowerCase())
+      )
+      return documentSummaries.filter(
+        (item) => !nodeIds.has(item.nodeId) && [...wikiLinkTargets(item.body)].some((target) => titles.has(target))
+      ).length
+    },
+    [documentSummaries]
+  )
+
+  const handleSaveScriveningsDocument = useCallback(
+    async (documentId: string, body: string) => {
+      const current = documentSummaries.find((item) => item.documentId === documentId)
+      const response = await window.pecie.invokeSafe('document:save', {
+        projectPath: project.projectPath,
+        documentId,
+        title: current?.title ?? '',
+        body,
+        authorProfile,
+        saveMode: 'manual'
+      })
+      handleDocumentSaved(response.document)
+    },
+    [authorProfile, documentSummaries, handleDocumentSaved, project.projectPath]
   )
 
   const scriveningsDocuments = useMemo(() => {
@@ -414,9 +563,16 @@ export function Workspace({
     [locale, project.projectPath, selectedNode]
   )
 
+  /** History works on the project's files: the last words typed must be there first. */
+  const requireSavedText = useCallback(async (): Promise<boolean> => {
+    const saved = await savePendingText()
+    if (!saved) onNotify(t(locale, 'pendingTextNotSaved'), 'error')
+    return saved
+  }, [locale, onNotify])
+
   const handleOpenRestorePreview = useCallback(
     async (timelineEventId: string) => {
-      if (!selectedNode?.documentId) {
+      if (!selectedNode?.documentId || !(await requireSavedText())) {
         return
       }
       const response = await window.pecie.invokeSafe('history:restoreDocument', {
@@ -434,22 +590,29 @@ export function Workspace({
         diff: response.preview
       })
     },
-    [authorProfile, locale, project.projectPath, selectedNode]
+    [authorProfile, locale, project.projectPath, requireSavedText, selectedNode]
   )
 
   const handleCreateMilestone = useCallback(
     async ({ label, noteMarkdown }: { label: string; noteMarkdown?: string }) => {
-      await window.pecie.invokeSafe('history:createMilestone', {
-        projectPath: project.projectPath,
-        label,
-        noteMarkdown,
-        authorProfile
-      })
+      if (!(await requireSavedText())) return false
+      try {
+        await window.pecie.invokeSafe('history:createMilestone', {
+          projectPath: project.projectPath,
+          label,
+          noteMarkdown,
+          authorProfile
+        })
+      } catch (error) {
+        onNotify(describeError(locale, error, 'timelineMilestoneFailed'), 'error')
+        return false
+      }
       await refreshTimeline()
       await refreshDocumentSummaries()
       onNotify(t(locale, 'timelineMilestoneCreated'), 'success')
+      return true
     },
-    [authorProfile, locale, onNotify, project.projectPath, refreshDocumentSummaries, refreshTimeline]
+    [authorProfile, locale, onNotify, project.projectPath, refreshDocumentSummaries, refreshTimeline, requireSavedText]
   )
 
   const handleRepairTimeline = useCallback(async () => {
@@ -488,14 +651,17 @@ export function Workspace({
 
       if (pickedPaths.length === 0) return
       setAttachmentsBusy(true)
+      const request = ++attachmentsRequestRef.current
       try {
         const response: ImportAttachmentsResponse = await window.pecie.invokeSafe('attachment:import', {
           projectPath: project.projectPath,
           sourcePaths: pickedPaths
         })
-        setAttachments(response.items)
-        setAttachmentsDirectoryPath(response.attachmentsDirectoryPath)
-        setMaxAttachmentSizeBytes(response.maxFileSizeBytes)
+        if (request === attachmentsRequestRef.current) {
+          setAttachments(response.items)
+          setAttachmentsDirectoryPath(response.attachmentsDirectoryPath)
+          setMaxAttachmentSizeBytes(response.maxFileSizeBytes)
+        }
         if (response.imported.length > 0) onNotify(t(locale, 'attachmentsImported', { count: String(response.imported.length) }))
         if (response.skipped.length > 0) onNotify(t(locale, 'attachmentsSkipped', { count: String(response.skipped.length) }), 'info')
       } finally {
@@ -505,15 +671,19 @@ export function Workspace({
     [attachmentsDirectoryPath, locale, onNotify, project.projectPath]
   )
 
+  const showReference = Boolean(referenceAttachment) && !preferences.focusMode
+
   return (
-    <main className="workspace-shell">
+    <main className={`workspace-shell${showExternalImagesNotice ? ' workspace-shell--notice' : ''}`}>
       <GlobalSearchDialog
+        documents={documentSummaries}
         locale={locale}
+        milestones={searchMilestones}
         onClose={() => setIsGlobalSearchOpen(false)}
         onOpenAttachment={(relativePath) => {
           const attachment = attachments.find((entry) => entry.relativePath === relativePath)
           if (attachment) {
-            onPreviewAttachment(attachment)
+            setReferenceAttachment(attachment)
           }
           setIsGlobalSearchOpen(false)
         }}
@@ -538,6 +708,7 @@ export function Workspace({
                 const sourceTimelineEventId = historyDialogState.sourceTimelineEventId
                 setHistoryDialogBusy(true)
                 try {
+                  if (!(await requireSavedText())) return
                   const response = await window.pecie.invokeSafe('history:restoreDocument', {
                     projectPath: project.projectPath,
                     documentId: documentId!,
@@ -566,6 +737,7 @@ export function Workspace({
                 }
                 setHistoryDialogBusy(true)
                 try {
+                  if (!(await requireSavedText())) return
                   const response = await window.pecie.invokeSafe('history:restoreSelection', {
                     projectPath: project.projectPath,
                     documentId: selectedNode.documentId!,
@@ -600,6 +772,22 @@ export function Workspace({
         subtitle={historyDialogState?.subtitle}
         title={historyDialogState?.title ?? ''}
       />
+      <ExpertToolsDialog
+        authorProfile={authorProfile}
+        locale={locale}
+        onClose={() => setExpertToolsOpen(false)}
+        onProjectReset={async () => {
+          // The reset can change any file, the structure included: load the project again.
+          const reopened = await window.pecie.invokeSafe('project:open', { projectPath: project.projectPath })
+          onProjectChange(reopened)
+          setEditorReloadToken((current) => current + 1)
+          await refreshTimeline()
+          await refreshDocumentSummaries()
+          onNotify(t(locale, 'expertResetDone'), 'success')
+        }}
+        open={expertToolsOpen}
+        project={{ projectPath: project.projectPath, title: project.manifest.title }}
+      />
       <WorkspaceHeader
         binderCollapsed={binderCollapsed}
         contextCollapsed={contextCollapsed}
@@ -613,6 +801,7 @@ export function Workspace({
         onOpenProject={onOpenProject}
         onOpenShare={onOpenShare}
         onOpenSettings={onOpenSettings}
+        onOpenExpertTools={appSettings.expertModeEnabled ? () => setExpertToolsOpen(true) : undefined}
         onChangeWorkspaceView={setWorkspaceView}
         onSelectNode={setSelectedId}
         onToggleBinder={() => setBinderCollapsed((current) => !current)}
@@ -621,10 +810,29 @@ export function Workspace({
         selectedNode={selectedNode}
         workspaceView={workspaceView}
       />
+      {externalImages && showExternalImagesNotice ? (
+        <div className="workspace-notice" role="status">
+          <Icon name="image" />
+          <p>{t(locale, 'externalImagesNotice', { count: String(externalImages.importable) })}</p>
+          <Button
+            disabled={externalImages.busy || dirtyDocumentId !== null}
+            onClick={() => void bringExternalImagesIn()}
+            size="sm"
+            title={dirtyDocumentId !== null ? t(locale, 'externalImagesSaveFirst') : undefined}
+            variant="secondary"
+          >
+            {t(locale, 'externalImagesAction')}
+          </Button>
+          <Button onClick={() => setExternalImages((current) => (current ? { ...current, dismissed: true } : current))} size="sm" variant="ghost">
+            {t(locale, 'externalImagesLater')}
+          </Button>
+        </div>
+      ) : null}
       <div
         className={`workspace-grid${preferences.focusMode ? ' workspace-grid--focus' : ''}${binderCollapsed ? ' workspace-grid--binder-collapsed' : ''}${contextCollapsed ? ' workspace-grid--context-collapsed' : ''}`}
         style={!preferences.focusMode ? { '--binder-width': `${binderWidth}px`, '--context-width': `${contextWidth}px` } as React.CSSProperties : undefined}
       >
+        {preferences.focusMode ? null : (
         <BinderPanel
           attachments={attachments}
           attachmentsBusy={attachmentsBusy}
@@ -647,15 +855,18 @@ export function Workspace({
             const targetNode = response.binder.nodes.find((node) => node.documentId === targetDocumentId)
             if (targetNode) {
               setSelectedId(targetNode.id)
-              setIngestedDocumentId(targetDocumentId)
-              window.setTimeout(() => setIngestedDocumentId((current) => (current === targetDocumentId ? null : current)), 1800)
+              highlightIngestedDocument(targetDocumentId)
             }
             onNotify(t(locale, 'noteMergedIntoDocument'), 'success')
             return response
           }}
-          onBinderChange={(binder) => onProjectChange({ ...project, binder })}
+          countIncomingTextLinks={countIncomingTextLinks}
+          onBinderChange={(binder) => {
+            onProjectChange({ ...project, binder })
+            void refreshResearchGraph()
+          }}
           onImportAttachments={importAttachments}
-          onOpenAttachment={onPreviewAttachment}
+          onOpenAttachment={setReferenceAttachment}
           onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
           onToggleCollapsed={() => setBinderCollapsed((current) => !current)}
           project={project}
@@ -666,6 +877,7 @@ export function Workspace({
           toggleFolder={toggleFolder}
           visibleNodes={visibleNodes}
         />
+        )}
         {!binderCollapsed && !preferences.focusMode ? (
           <ResizeHandle
             side="left"
@@ -673,6 +885,10 @@ export function Workspace({
             onResizeEnd={() => undefined}
           />
         ) : null}
+        <div
+          className={`workspace-main${showReference ? ' workspace-main--with-reference' : ''}`}
+          style={showReference ? ({ '--reference-width': `${referenceWidth}px` } as React.CSSProperties) : undefined}
+        >
         {workspaceView === 'editor' ? (
           <EditorSurface
             appSettings={appSettings}
@@ -694,11 +910,7 @@ export function Workspace({
                       ...project,
                       binder: response.binder
                     })
-                    setIngestedDocumentId(targetDocumentId)
-                    window.setTimeout(
-                      () => setIngestedDocumentId((current) => (current === targetDocumentId ? null : current)),
-                      1800
-                    )
+                    highlightIngestedDocument(targetDocumentId)
                     onNotify(t(locale, 'noteMergedIntoDocument'), 'success')
                     return response.targetDocument
                   }
@@ -711,8 +923,13 @@ export function Workspace({
               void refreshTimeline()
               void refreshDocumentSummaries()
             }}
+            onExternalDocumentChange={(outcome) => {
+              onNotify(t(locale, outcome === 'reloaded' ? 'documentUpdatedByPlugin' : 'pluginChangeKeptLocal'), 'info')
+              void refreshDocumentSummaries()
+            }}
             onPreferencesChange={setPreferences}
             onPageMarkersSummaryChange={setPageMarkersSummary}
+            onOpenNode={openNodeInEditor}
             onUpdateAppSettings={onUpdateAppSettings}
             reloadToken={editorReloadToken}
             onSaveStateChange={(saveState, documentId) => setDirtyDocumentId(saveState === 'dirty' ? documentId : null)}
@@ -794,6 +1011,7 @@ export function Workspace({
           <OutlinerView
             documents={documentSummaries}
             locale={locale}
+            onOpenNode={openNodeInEditor}
             onSelectNode={(nodeId) => {
               setSelectedId(nodeId)
             }}
@@ -803,6 +1021,7 @@ export function Workspace({
           <CorkboardView
             documents={documentSummaries}
             locale={locale}
+            onOpenNode={openNodeInEditor}
             onSelectNode={(nodeId) => {
               setSelectedId(nodeId)
             }}
@@ -810,15 +1029,35 @@ export function Workspace({
           />
         ) : (
           <ScriveningsView
-            documents={scriveningsDocuments}
+            documents={binderOrderedDocuments}
             locale={locale}
-            onSelectNode={(nodeId) => {
+            onOpenInEditor={(nodeId) => {
               setSelectedId(nodeId)
+              setWorkspaceView('editor')
             }}
+            onSaveDocument={handleSaveScriveningsDocument}
+            scopeDocumentIds={scriveningsDocuments.map((item) => item.documentId)}
             selectedNodeId={selectedNode?.id ?? null}
             title={selectedNode?.title ?? project.manifest.title}
           />
         )}
+        {showReference && referenceAttachment ? (
+          <>
+            <ResizeHandle
+              side="reference"
+              onResize={(delta) => setReferenceWidth((width) => clampReferenceWidth(width - delta))}
+              onResizeEnd={() => undefined}
+            />
+            <ReferencePane
+              attachment={referenceAttachment}
+              key={referenceAttachment.relativePath}
+              locale={locale}
+              onClose={() => setReferenceAttachment(null)}
+              projectPath={project.projectPath}
+            />
+          </>
+        ) : null}
+        </div>
         {!preferences.focusMode && !contextCollapsed ? (
           <ResizeHandle
             side="right"
@@ -843,7 +1082,7 @@ export function Workspace({
             onOpenAttachment={(absolutePath) => {
               const attachment = attachments.find((entry) => entry.absolutePath === absolutePath) ?? null
               if (attachment) {
-                onPreviewAttachment(attachment)
+                setReferenceAttachment(attachment)
               }
             }}
             onOpenAttachmentsDirectory={() => {
@@ -852,6 +1091,25 @@ export function Workspace({
             }}
             onOpenPreviousVersionDiff={handleOpenPreviousVersionDiff}
             onOpenWritingHubNode={(nodeId) => setSelectedId(nodeId)}
+            backlinks={backlinks}
+            pageDetails={documentSummaries.find((item) => item.nodeId === selectedNode?.id) ?? null}
+            onUpdatePageDetails={async (patch) => {
+              if (!selectedNode?.documentId) return
+              const response = await window.pecie.invokeSafe('document:updateMetadata', {
+                projectPath: project.projectPath,
+                documentId: selectedNode.documentId,
+                ...patch
+              })
+              handleDocumentSaved(response.document)
+            }}
+            onOpenBacklinkPage={(nodeId) => {
+              setSelectedId(nodeId)
+              setWorkspaceView('editor')
+            }}
+            onOpenResearchNote={(noteId) => {
+              setSelectedResearchNoteId(noteId)
+              setWorkspaceView('research')
+            }}
             onToggleCollapsed={() => setContextCollapsed((current) => !current)}
             project={project}
             selectedNode={selectedNode}

@@ -62,7 +62,6 @@ export function MonthlySupportDialog({ locale, onClose }: {
             </div>
           ) : (
             <>
-              <p className="support-appeal__eyebrow">{t(locale, 'appealEyebrow')}</p>
               <p ref={messageRef} tabIndex={-1} className="support-appeal__lead">{t(locale, 'appealLead')}</p>
               <p>{t(locale, 'appealBody')}</p>
               <p className="support-appeal__signature">{t(locale, 'appealSignature')}</p>

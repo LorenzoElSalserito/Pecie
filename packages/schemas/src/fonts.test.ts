@@ -30,12 +30,12 @@ describe('bundled font catalog', () => {
   })
 
   it('normalizes legacy and unknown preferences', () => {
-    expect(normalizeFontPreference('classic')).toBe(DEFAULT_FONT_PREFERENCE)
+    expect(normalizeFontPreference('classic')).toBe('source-serif-4')
     expect(normalizeFontPreference('dyslexic')).toBe('open-dyslexic')
     expect(normalizeFontPreference(' crimson-pro ')).toBe('crimson-pro')
     expect(normalizeFontPreference('comic-sans')).toBe(DEFAULT_FONT_PREFERENCE)
     expect(normalizeFontPreference(undefined)).toBe(DEFAULT_FONT_PREFERENCE)
-    expect(getFontDefinition('dyslexic').ui).toBe(true)
+    expect(getFontDefinition('dyslexic').id).toBe('open-dyslexic')
     expect(fontFamilyStack(getFontDefinition('lora'))).toMatch(/^'Lora', /)
   })
 

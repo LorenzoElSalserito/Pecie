@@ -18,6 +18,7 @@ import type {
 import { shareImportModes, shareIncludeModes, validateManifest, validateSharePackageManifest } from '@pecie/schemas'
 
 import { ProjectFileSystem } from '../fs/project-file-system'
+import { slugify } from '@pecie/domain'
 
 const execFileAsync = promisify(execFile)
 // Wait for automatic maintenance before copying or removing repository files.
@@ -81,7 +82,7 @@ export class ShareService {
         JSON.parse(await readFile(path.join(extractedProjectPath, 'manifest.json'), 'utf8')) as unknown
       )
 
-      const baseName = this.slugify(projectManifest.title || manifest.projectTitle || 'shared-project')
+      const baseName = slugify(projectManifest.title || manifest.projectTitle || 'shared-project')
       const projectPath = await this.getAvailableProjectPath(input.workspaceDirectory, `${baseName}.pe`)
       await cp(extractedProjectPath, projectPath, { recursive: true })
 
@@ -218,14 +219,5 @@ export class ShareService {
       }
       attempt += 1
     }
-  }
-
-  private slugify(value: string): string {
-    return value
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
   }
 }

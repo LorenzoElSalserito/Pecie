@@ -1,21 +1,30 @@
+import { spawn, type ChildProcess } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
-import vm from 'node:vm'
 
-import type { PluginHook, PluginManifest, PluginPermission } from '@pecie/schemas'
+import type { PluginHook, PluginManifest } from '@pecie/schemas'
 import { validatePluginManifest } from '@pecie/schemas'
 
+import { PLUGIN_HOST_SOURCE, parsePluginHostMessage, permissionFlag, type PluginHostRequest } from './plugin-host'
 import { assertPluginPermission, pluginDeclaresHook } from './plugin-permissions'
 
 const PLUGINS_DIRECTORY_NAME = 'plugins'
 const PLUGIN_MANIFEST_FILENAME = 'plugin.json'
 const DEFAULT_TIMEOUT_MS = 1000
+/** Starting the host process is not plugin time: a cold start of the app binary can take a few seconds. */
+const HOST_STARTUP_TIMEOUT_MS = 15_000
+const HOST_MEMORY_LIMIT_MB = 64
+const MAX_DOCUMENT_ID_LENGTH = 512
 
 export type PluginHookPayload = Record<string, unknown>
 export type PluginHookResult = Record<string, unknown> | null
 
+/** The project the running hook belongs to: plugins never choose where they write. */
+export type PluginProjectScope = { projectPath?: string }
+
 export type PluginProjectApi = {
-  writeDocument?: (request: { documentId: string; markdown: string }) => Promise<void> | void
+  writeDocument?: (request: { documentId: string; markdown: string }, scope: PluginProjectScope) => Promise<void> | void
 }
 
 export type PluginRunnerOptions = {
@@ -27,18 +36,7 @@ export type RunPluginHookRequest = {
   pluginId: string
   hook: PluginHook
   payload: PluginHookPayload
-}
-
-type PluginModule = {
-  hooks?: Partial<Record<PluginHook, (context: PluginExecutionContext) => unknown | Promise<unknown>>>
-}
-
-type PluginExecutionContext = {
-  payload: PluginHookPayload
-  permissions: readonly PluginPermission[]
-  project: {
-    writeDocument: (request: { documentId: string; markdown: string }) => Promise<void>
-  }
+  projectPath?: string
 }
 
 export class PluginRunner {
@@ -58,20 +56,20 @@ export class PluginRunner {
     }
 
     const entryPoint = this.resolveEntryPoint(pluginDirectory, manifest.entryPoint)
-    const pluginModule = this.evaluateModule(await readFile(entryPoint, 'utf8'), entryPoint)
-    const hookHandler = pluginModule.hooks?.[request.hook]
-    if (typeof hookHandler !== 'function') {
-      return null
-    }
-
-    const context = this.buildExecutionContext(manifest, request.payload)
-    const result = await this.withTimeout(Promise.resolve(hookHandler(context)))
+    const result = await this.runInHost(manifest, { projectPath: request.projectPath }, {
+      type: 'run',
+      source: await readFile(entryPoint, 'utf8'),
+      filename: entryPoint,
+      hook: request.hook,
+      payload: JSON.parse(JSON.stringify(request.payload)) as unknown,
+      permissions: [...manifest.permissions]
+    })
     return this.toSerializableResult(result)
   }
 
   private async loadManifest(pluginId: string): Promise<{ manifest: PluginManifest; pluginDirectory: string }> {
     if (!/^[a-zA-Z0-9._-]+$/.test(pluginId)) {
-      throw new Error('Plugin id non valido.')
+      throw new Error('Invalid plugin id.')
     }
 
     const pluginDirectory = path.join(this.appDataDirectory, PLUGINS_DIRECTORY_NAME, pluginId)
@@ -88,54 +86,86 @@ export class PluginRunner {
     const resolved = path.resolve(pluginDirectory, entryPoint)
     const root = `${path.resolve(pluginDirectory)}${path.sep}`
     if (!resolved.startsWith(root)) {
-      throw new Error('Plugin entryPoint fuori dalla cartella plugin.')
+      throw new Error('Plugin entryPoint is outside the plugin folder.')
     }
     return resolved
   }
 
-  private evaluateModule(source: string, filename: string): PluginModule {
-    const module = { exports: {} as PluginModule }
-    const sandbox = vm.createContext({
-      module,
-      exports: module.exports,
-      console: {
-        log: () => undefined,
-        warn: () => undefined,
-        error: () => undefined
-      }
-    })
-    const script = new vm.Script(source, { filename })
-    script.runInContext(sandbox, { timeout: this.timeoutMs })
-    return module.exports
-  }
+  /** Runs one hook in a fresh host process and always kills it before settling. */
+  private runInHost(manifest: PluginManifest, scope: PluginProjectScope, run: Extract<PluginHostRequest, { type: 'run' }>): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const host = spawnPluginHost()
+      let settled = false
+      let timer = setTimeout(() => finish(new Error('Plugin host did not start.')), HOST_STARTUP_TIMEOUT_MS)
 
-  private buildExecutionContext(manifest: PluginManifest, payload: PluginHookPayload): PluginExecutionContext {
-    const frozenPayload = this.deepFreeze(this.cloneJson(payload))
-    return {
-      payload: frozenPayload,
-      permissions: Object.freeze([...manifest.permissions]),
-      project: {
-        writeDocument: async (request) => {
-          assertPluginPermission(manifest, 'project.write')
-          await this.options.projectApi?.writeDocument?.(this.cloneJson(request))
+      const finish = (error: Error | null, value?: unknown): void => {
+        if (settled) {
+          return
+        }
+        settled = true
+        clearTimeout(timer)
+        host.removeAllListeners()
+        host.on('error', () => undefined)
+        host.kill('SIGKILL')
+        if (error) {
+          reject(error)
+        } else {
+          resolve(value)
         }
       }
-    }
+
+      const send = (message: PluginHostRequest): void => {
+        if (!settled && host.connected) {
+          host.send(message, (error) => {
+            if (error) {
+              finish(new Error(`Plugin host could not be reached: ${error.message}`))
+            }
+          })
+        }
+      }
+
+      host.on('error', (error) => finish(new Error(`Plugin host could not start: ${error.message}`)))
+      host.on('exit', (code, signal) => finish(new Error(`Plugin process stopped unexpectedly (${signal ?? `exit code ${code}`}).`)))
+      host.on('message', (raw) => {
+        const message = parsePluginHostMessage(raw)
+        if (!message) {
+          finish(new Error('Plugin sent an invalid message.'))
+          return
+        }
+
+        switch (message.type) {
+          case 'ready':
+            clearTimeout(timer)
+            timer = setTimeout(() => finish(new Error(`Plugin execution timed out after ${this.timeoutMs}ms.`)), this.timeoutMs)
+            send(run)
+            return
+          case 'api':
+            void this.handleApiCall(manifest, scope, message.request).then(
+              () => send({ type: 'api-result', id: message.id, ok: true }),
+              (error: unknown) => send({ type: 'api-result', id: message.id, ok: false, error: errorMessage(error) })
+            )
+            return
+          case 'result':
+            finish(null, message.value)
+            return
+          case 'error':
+            finish(new Error(message.message))
+        }
+      })
+    })
   }
 
-  private async withTimeout<T>(operation: Promise<T>): Promise<T> {
-    let timeout: NodeJS.Timeout | undefined
-    const timeoutPromise = new Promise<never>((_resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error(`Plugin execution timed out after ${this.timeoutMs}ms.`)), this.timeoutMs)
-    })
-
-    try {
-      return await Promise.race([operation, timeoutPromise])
-    } finally {
-      if (timeout) {
-        clearTimeout(timeout)
-      }
+  private async handleApiCall(manifest: PluginManifest, scope: PluginProjectScope, request: unknown): Promise<void> {
+    assertPluginPermission(manifest, 'project.write')
+    const { documentId, markdown } = (request ?? {}) as Record<string, unknown>
+    if (typeof documentId !== 'string' || typeof markdown !== 'string') {
+      throw new Error('writeDocument needs a documentId and markdown text.')
     }
+    if (documentId.length === 0 || documentId.length > MAX_DOCUMENT_ID_LENGTH) {
+      throw new Error('writeDocument needs a valid documentId.')
+    }
+
+    await this.options.projectApi?.writeDocument?.({ documentId, markdown }, scope)
   }
 
   private toSerializableResult(value: unknown): PluginHookResult {
@@ -143,26 +173,27 @@ export class PluginRunner {
       return null
     }
 
-    const cloned = this.cloneJson(value)
-    if (!cloned || typeof cloned !== 'object' || Array.isArray(cloned)) {
+    if (typeof value !== 'object' || Array.isArray(value)) {
       throw new Error('Plugin result must be a serializable object.')
     }
 
-    return cloned as PluginHookResult
+    return value as PluginHookResult
+  }
+}
+
+function spawnPluginHost(): ChildProcess {
+  const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1' }
+  if (process.platform === 'win32' && process.env.SystemRoot) {
+    env.SystemRoot = process.env.SystemRoot
   }
 
-  private cloneJson<T>(value: T): T {
-    return JSON.parse(JSON.stringify(value)) as T
-  }
+  return spawn(
+    process.execPath,
+    [permissionFlag(process.versions.node), `--max-old-space-size=${HOST_MEMORY_LIMIT_MB}`, '--no-warnings', '-e', PLUGIN_HOST_SOURCE],
+    { cwd: tmpdir(), env, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true }
+  )
+}
 
-  private deepFreeze<T>(value: T): T {
-    if (value && typeof value === 'object') {
-      Object.freeze(value)
-      for (const nested of Object.values(value as Record<string, unknown>)) {
-        this.deepFreeze(nested)
-      }
-    }
-
-    return value
-  }
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Plugin API call failed.'
 }

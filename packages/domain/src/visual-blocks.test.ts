@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseVisualBlocks, renderVisualBlocksInMarkdown, replaceVisualBlocksWithImages } from './visual-blocks'
+import { parseVisualBlocks, renderVisualBlocksInMarkdown, replaceVisualBlocksWithImages, visualBlockText } from './visual-blocks'
 
 describe('visual block parser', () => {
   it('extracts supported visual fenced blocks in document order', () => {
@@ -82,7 +82,8 @@ flowchart TD
       (block, _index, svg) => {
         assets.push({ kind: block.kind, svg })
         return './exports/visual-assets/chart.svg'
-      }
+      },
+      visualBlockText('it-IT')
     )
 
     expect(markdown).toBe('![Grafico 1](./exports/visual-assets/chart.svg)')

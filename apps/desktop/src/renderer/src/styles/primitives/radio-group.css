@@ -43,13 +43,13 @@
 }
 
 .radio-group__option:has(input:focus-visible) {
-  outline: 3px solid var(--pecie-focus-ring);
+  outline: 3px solid var(--pecie-color-focus);
   outline-offset: 3px;
 }
 
 .radio-group__copy {
   display: grid;
-  gap: 2px;
+  gap: var(--pecie-space-xxs);
 }
 
 .radio-group__copy small {

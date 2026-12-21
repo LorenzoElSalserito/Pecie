@@ -32,7 +32,7 @@ async function seed(theme = 'light', locale = 'it-IT', tutorial = true) {
 
 async function launch(f: Awaited<ReturnType<typeof seed>>) {
   const app = await electron.launch({
-    args: ['--no-sandbox', '--disable-gpu', f.launcher],
+    args: ['--no-sandbox', '--disable-gpu', '--lang=en-US', f.launcher],
     env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1' }
   })
   let page: Page | undefined
@@ -162,7 +162,7 @@ for (const theme of ['light', 'dark']) {
 }
 
 test('all supported languages show translated appeal copy', async () => {
-  for (const locale of ['en-US', 'de-DE', 'es-ES', 'fr-FR', 'pt-PT']) {
+  for (const locale of ['en-US', 'de-DE', 'es-ES', 'fr-FR', 'nl-NL', 'pl-PL', 'pt-PT']) {
     const f = await seed('light', locale)
     let app: ElectronApplication | undefined
     try {

@@ -8,7 +8,7 @@ describe('globalThemeStyles', () => {
     expect(globalThemeStyles).toContain('--pecie-icon-size-md: 16px;')
     expect(globalThemeStyles).toContain('--pecie-icon-size-hero: 40px;')
     expect(globalThemeStyles).toContain('--pecie-elevation-0: none;')
-    expect(globalThemeStyles).toContain('--pecie-palette-accent-deep: #8f431f;')
+    expect(globalThemeStyles).toContain('--pecie-palette-marker-document: #4c86ff;')
     expect(globalThemeStyles).toContain('--pecie-motion-fast: 120ms;')
     expect(globalThemeStyles).toContain('--pecie-ease-emphasized: cubic-bezier(0.2, 0.8, 0.2, 1);')
 

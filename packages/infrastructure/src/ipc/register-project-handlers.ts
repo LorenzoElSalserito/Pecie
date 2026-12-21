@@ -4,12 +4,17 @@ import type { IpcContractMap } from '@pecie/schemas'
 
 import { AppSettingsService } from '../app/app-settings-service'
 import { CitationService } from '../citations/citation-service'
+import { ExpertToolsService } from '../expert/expert-tools'
 import { HistoryService } from '../history/history-service'
 import { AppLoggerService } from '../logging/app-logger-service'
 import { PluginService } from '../plugins/plugin-service'
+import { normalizeExternalImages } from '../project/external-images'
+import { inspectProjectHealth, recoverProject } from '../project/project-recovery'
 import { ProjectService } from '../project/project-service'
 import { ResearchService } from '../research/research-service'
+import { SavedSearchService } from '../search/saved-searches'
 import { ShareService } from '../share/share-service'
+import { TemplatePackService } from '../template-packs/template-pack-service'
 
 export function registerProjectHandlers(
   projectService: ProjectService,
@@ -19,12 +24,17 @@ export function registerProjectHandlers(
   historyService: HistoryService,
   appSettingsService: AppSettingsService,
   pluginService: PluginService,
+  templatePackService: TemplatePackService,
   logger: AppLoggerService
 ): void {
   ipcMain.handle(
     'project:create',
     async (_event, payload: IpcContractMap['project:create']['request']) => {
-      const response = await projectService.createProject(payload)
+      const response = await projectService.createProject(
+        payload,
+        payload.packStructure &&
+          (await templatePackService.projectStructure(payload.packStructure, payload.language))
+      )
       await appSettingsService.rememberProject(response.projectPath)
       await logger.log({
         level: 'info',
@@ -276,6 +286,11 @@ export function registerProjectHandlers(
   )
 
   ipcMain.handle(
+    'attachment:read-bytes',
+    async (_event, payload: IpcContractMap['attachment:read-bytes']['request']) => projectService.readAttachmentBytes(payload)
+  )
+
+  ipcMain.handle(
     'image:import-asset',
     async (_event, payload: IpcContractMap['image:import-asset']['request']) => {
       const response = await projectService.importImageAsset(payload)
@@ -320,4 +335,63 @@ export function registerProjectHandlers(
       return response
     }
   )
+
+  ipcMain.handle('document:updateMetadata', async (_event, payload: IpcContractMap['document:updateMetadata']['request']) =>
+    projectService.updateDocumentMetadata(payload)
+  )
+
+  ipcMain.handle('media:normalizeExternalImages', async (_event, payload: IpcContractMap['media:normalizeExternalImages']['request']) =>
+    normalizeExternalImages(projectService, payload)
+  )
+
+  const expertTools = new ExpertToolsService(historyService)
+  ipcMain.handle('expert:history', async (_event, payload: IpcContractMap['expert:history']['request']) => expertTools.history(payload))
+  ipcMain.handle('expert:createTag', async (_event, payload: IpcContractMap['expert:createTag']['request']) => expertTools.createTag(payload))
+  ipcMain.handle('expert:resetPreview', async (_event, payload: IpcContractMap['expert:resetPreview']['request']) =>
+    expertTools.resetPreview(payload)
+  )
+  ipcMain.handle('expert:reset', async (_event, payload: IpcContractMap['expert:reset']['request']) => {
+    const response = await expertTools.reset(payload)
+    await logger.log({
+      level: 'warn',
+      category: 'project',
+      event: 'guided-reset',
+      message: 'Project brought back to an earlier commit with a guided reset.',
+      context: { projectPath: payload.projectPath, commit: payload.commitHash.slice(0, 7), restoredPaths: response.restoredPaths }
+    })
+    return response
+  })
+  ipcMain.handle('expert:logs', async (_event, payload: IpcContractMap['expert:logs']['request']) => ({
+    logsDirectory: logger.getLogsDirectory(),
+    entries: await logger.readRecentEntries(Math.min(Math.max(payload.limit ?? 200, 1), 1000))
+  }))
+
+  const savedSearches = new SavedSearchService()
+  ipcMain.handle('search:listSaved', async (_event, payload: IpcContractMap['search:listSaved']['request']) => savedSearches.list(payload))
+  ipcMain.handle('search:save', async (_event, payload: IpcContractMap['search:save']['request']) => savedSearches.save(payload))
+  ipcMain.handle('search:deleteSaved', async (_event, payload: IpcContractMap['search:deleteSaved']['request']) =>
+    savedSearches.delete(payload)
+  )
+
+  ipcMain.handle('project:inspectHealth', async (_event, payload: IpcContractMap['project:inspectHealth']['request']) =>
+    inspectProjectHealth(payload.projectPath)
+  )
+
+  ipcMain.handle('project:recover', async (_event, payload: IpcContractMap['project:recover']['request']) => {
+    const response = await recoverProject(projectService, payload)
+    await appSettingsService.rememberProject(response.projectPath)
+    await logger.log({
+      level: 'warn',
+      category: 'project',
+      event: 'project-recovered',
+      message: 'Damaged project rebuilt from its text files.',
+      context: {
+        sourcePath: payload.projectPath,
+        projectPath: response.projectPath,
+        recovered: String(response.recoveredFiles.length),
+        skipped: String(response.skippedFiles.length)
+      }
+    })
+    return response
+  })
 }

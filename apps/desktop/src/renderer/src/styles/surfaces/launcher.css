@@ -1,6 +1,9 @@
+/* A fixed size: a percentage height counts as auto while the grid sizes its rows, so the image's
+ * natural height would stretch the whole launcher header. */
 .launcher-brand-mark {
-  width: min(4.2rem, 100%);
-  height: min(4.2rem, 100%);
+  width: 4.2rem;
+  height: 4.2rem;
+  flex-shrink: 0;
   margin-bottom: 0;
 }
 
@@ -8,18 +11,13 @@
 .launcher-side {
   border: 1px solid var(--pecie-color-borderSubtle);
   border-radius: var(--pecie-radius-xl);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--pecie-color-surfaceStrong) 18%, transparent), transparent 26%),
-    color-mix(in srgb, var(--pecie-color-surface) 94%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 34%, transparent),
-    var(--pecie-shadow-md);
+  background: var(--pecie-color-surface);
 }
 
 .launcher-main__actions,
 .launcher-shell {
   display: flex;
-  gap: 0.85rem;
+  gap: var(--pecie-space-md);
 }
 
 .launcher-main__header {
@@ -31,7 +29,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: stretch;
-  gap: 0.85rem;
+  gap: var(--pecie-space-md);
 }
 
 .launcher-main__header > * {
@@ -41,64 +39,54 @@
 .launcher-shell {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(19rem, 22rem);
-  gap: 1.1rem;
+  gap: var(--pecie-space-lg);
   min-height: 100vh;
   max-width: 96rem;
   margin: 0 auto;
-  padding: 1.15rem;
+  padding: var(--pecie-space-lg);
 }
 
 .launcher-main,
 .launcher-side {
   display: grid;
   align-content: start;
-  gap: 1.05rem;
-  padding: 1.25rem;
+  gap: var(--pecie-space-lg);
+  padding: var(--pecie-space-lg);
   min-height: calc(100vh - 2.1rem);
 }
 
 .launcher-main__actions {
   display: flex;
   flex-direction: column;
-  gap: 0.52rem;
+  gap: var(--pecie-space-sm);
   justify-items: end;
   align-items: stretch;
   align-self: stretch;
   align-content: space-between;
   width: min(19rem, 100%);
-  padding: 0.52rem;
-  border: 1px solid color-mix(in srgb, var(--pecie-color-borderSubtle) 88%, transparent);
-  border-radius: calc(var(--pecie-radius-lg) + 0.28rem);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 26%, transparent), transparent 48%),
-    color-mix(in srgb, var(--pecie-color-surface) 88%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 38%, transparent),
-    var(--pecie-shadow-sm);
-  backdrop-filter: blur(10px);
 }
 
 .launcher-main__action-group {
   display: inline-flex;
   flex-wrap: nowrap;
   justify-content: flex-end;
-  gap: 0.42rem;
+  gap: var(--pecie-space-sm);
   align-items: center;
   min-width: 0;
 }
 
 .launcher-main__action-group--minor {
   padding-block-start: 0;
-  padding-inline-start: 0.52rem;
+  padding-inline-start: var(--pecie-space-sm);
   border-block-start: 0;
-  border-inline-start: 1px solid color-mix(in srgb, var(--pecie-color-borderSubtle) 92%, transparent);
+  border-inline-start: 1px solid var(--pecie-color-borderSubtle);
 }
 
 .launcher-action-toolbar {
   display: inline-flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 0.52rem;
+  gap: var(--pecie-space-sm);
   align-self: end;
   max-width: 100%;
 }
@@ -111,8 +99,7 @@
 }
 
 .launcher-main {
-  grid-template-rows: auto 1fr;
-  gap: 1rem;
+  gap: var(--pecie-space-lg);
 }
 
 .launcher-side {
@@ -122,18 +109,15 @@
 .launcher-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.45rem;
+  gap: var(--pecie-space-sm);
   align-items: start;
   align-self: stretch;
   position: relative;
   overflow: hidden;
-  padding: 0.9rem 1.05rem;
-  border: 1px solid color-mix(in srgb, var(--pecie-color-borderSubtle) 84%, transparent);
-  border-radius: calc(var(--pecie-radius-xl) - 0.15rem);
-  background:
-    radial-gradient(circle at center, color-mix(in srgb, var(--pecie-color-accent) 12%, transparent), transparent 62%),
-    linear-gradient(180deg, color-mix(in srgb, white 16%, transparent), transparent 54%),
-    color-mix(in srgb, var(--pecie-color-surface) 92%, transparent);
+  padding: var(--pecie-space-lg) var(--pecie-space-lg);
+  border: 1px solid var(--pecie-color-borderSubtle);
+  border-radius: var(--pecie-radius-xl);
+  background: var(--pecie-color-surface);
 }
 
 .launcher-hero__brand,
@@ -142,33 +126,25 @@
 }
 
 .launcher-hero__brand {
-  gap: 0.48rem;
-  align-content: start;
+  gap: var(--pecie-space-sm);
+  align-content: center;
   justify-items: start;
   grid-template-columns: auto 1fr;
   align-items: center;
 }
 
 .launcher-hero__copy {
-  gap: 0.16rem;
+  gap: var(--pecie-space-xxs);
   align-content: start;
   max-width: 100%;
 }
 
 .launcher-hero__greeting {
   margin: 0;
-  color: color-mix(in srgb, var(--pecie-color-accent) 72%, var(--pecie-color-text));
+  color: var(--pecie-color-textMuted);
   font-family: var(--pecie-font-ui);
-  font-size: var(--pecie-small-size);
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-.launcher-hero__copy .eyebrow {
-  font-size: clamp(1.8rem, 2.7vw, 2.35rem);
-  letter-spacing: 0.18em;
-  color: color-mix(in srgb, var(--pecie-color-text) 88%, var(--pecie-color-textSubtle));
+  font-size: var(--pecie-compact-size);
+  font-weight: 500;
 }
 
 .launcher-hero__copy h1 {
@@ -182,13 +158,13 @@
 .launcher-composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.85rem;
+  gap: var(--pecie-space-md);
   align-items: start;
 }
 
 .launcher-composer__main {
   display: grid;
-  gap: 1.05rem;
+  gap: var(--pecie-space-lg);
 }
 
 /* Padding and radius come from `.context-card` (primitives/card.css): the generic rule won the
@@ -199,13 +175,20 @@
 
 .launcher-author-card__header {
   align-items: start;
-  gap: 0.28rem;
-  margin-block-end: 0.45rem;
+  gap: var(--pecie-space-xs);
+  margin-block-end: var(--pecie-space-sm);
+}
+
+.launcher-author-card__header h2 {
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-subheading-size);
+  font-weight: 650;
+  letter-spacing: normal;
 }
 
 .launcher-author-card .meta-list {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.46rem 0.62rem;
+  gap: var(--pecie-space-sm) var(--pecie-space-sm);
 }
 
 .launcher-author-card .meta-list dd {
@@ -213,12 +196,12 @@
 }
 
 .launcher-side > .context-card {
-  padding: 1rem;
+  padding: var(--pecie-space-lg);
 }
 
 .launcher-side .section-heading--compact {
   align-items: start;
-  gap: 0.65rem;
+  gap: var(--pecie-space-md);
 }
 
 .launcher-side .section-heading--compact h2 {
@@ -227,39 +210,11 @@
 }
 
 .launcher-side .context-card .context-card {
-  padding: 0.92rem 0.96rem;
+  padding: var(--pecie-space-lg) var(--pecie-space-lg);
 }
 
 .launcher-side .context-card .context-card h3 {
   font-size: var(--pecie-compact-size);
-}
-
-.welcome-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 24rem);
-  gap: 1.5rem;
-}
-
-.welcome-hero__copy {
-  border: 1px solid var(--pecie-color-borderSubtle);
-  border-radius: var(--pecie-radius-xl);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 18%, transparent), transparent 48%),
-    color-mix(in srgb, var(--pecie-color-surface) 94%, transparent);
-  box-shadow: var(--pecie-shadow-md);
-}
-
-.welcome-hero__copy {
-  display: grid;
-  align-content: start;
-  gap: 1.4rem;
-  padding: clamp(1.6rem, 3vw, 2.6rem);
-}
-
-.welcome-hero__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.85rem;
 }
 
 /* ── Launcher Hero Tagline ── */
@@ -293,10 +248,9 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* The resting state is visible; `both` only holds the first frame during the stagger delay. */
   .fade-in-up {
-    opacity: 0;
-    transform: translateY(8px);
-    animation: fade-in-up 400ms ease-out forwards;
+    animation: fade-in-up 400ms var(--pecie-ease-emphasized) both;
   }
 
   .launcher-brand-mark.fade-in-up {
@@ -328,8 +282,7 @@
 }
 
 @media (max-width: 900px) {
-.launcher-shell,
-.welcome-hero {
+.launcher-shell {
     grid-template-columns: 1fr;
   }
 
@@ -340,6 +293,12 @@
 .launcher-main__actions {
     justify-content: flex-start;
     flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .launcher-action-toolbar {
+    justify-content: flex-start;
+    align-self: start;
   }
 }
 

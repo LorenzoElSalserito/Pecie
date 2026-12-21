@@ -1,10 +1,11 @@
-import { appendFile, copyFile, mkdir } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import type {
   AppAuditEventId,
   ComposeBugReportRequest,
   ComposeBugReportResponse,
+  ExpertLogEntry,
   LogEventRequest,
   LogEventResponse
 } from '@pecie/schemas'
@@ -48,6 +49,32 @@ export class AppLoggerService {
 
     await appendFile(this.sessionLogPath, `${JSON.stringify(record)}\n`, 'utf8')
     return { recorded: true }
+  }
+
+  public getLogsDirectory(): string {
+    return this.logsDirectory
+  }
+
+  /** The newest structured entries across the latest session files, newest first. */
+  public async readRecentEntries(limit: number): Promise<ExpertLogEntry[]> {
+    const files = (await readdir(this.logsDirectory).catch(() => [] as string[]))
+      .filter((name) => name.startsWith('pecie-session-') && name.endsWith('.jsonl'))
+      .sort()
+      .reverse()
+    const entries: ExpertLogEntry[] = []
+    for (const name of files) {
+      const lines = (await readFile(path.join(this.logsDirectory, name), 'utf8').catch(() => '')).split('\n').filter(Boolean).reverse()
+      for (const line of lines) {
+        try {
+          const record = JSON.parse(line) as ExpertLogEntry
+          if (typeof record.timestamp === 'string' && typeof record.message === 'string') entries.push({ ...record, context: record.context ?? {} })
+        } catch {
+          // a torn last line of a session that crashed
+        }
+        if (entries.length >= limit) return entries
+      }
+    }
+    return entries
   }
 
   public async createBugReportBundle(input: ComposeBugReportRequest): Promise<ComposeBugReportResponse> {

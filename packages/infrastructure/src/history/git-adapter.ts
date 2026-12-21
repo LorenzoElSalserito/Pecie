@@ -72,13 +72,70 @@ export class GitAdapter {
     }
   }
 
+  public async commitExists(projectPath: string, commitHash: string): Promise<boolean> {
+    return git
+      .readCommit({ fs, dir: projectPath, oid: commitHash })
+      .then(() => true)
+      .catch(() => false)
+  }
+
+  public async currentBranch(projectPath: string): Promise<string | null> {
+    return (await git.currentBranch({ fs, dir: projectPath, fullname: false })) ?? null
+  }
+
+  /** Tags with the commit each one points to (annotated tags are followed to their commit). */
+  public async listTags(projectPath: string): Promise<Array<{ name: string; hash: string }>> {
+    const names = await git.listTags({ fs, dir: projectPath })
+    return Promise.all(
+      names.map(async (name) => {
+        const oid = await git.resolveRef({ fs, dir: projectPath, ref: `refs/tags/${name}` })
+        const object = await git.readObject({ fs, dir: projectPath, oid })
+        const hash = object.type === 'tag' ? (object.object as { object: string }).object : oid
+        return { name, hash }
+      })
+    )
+  }
+
+  public async createTag(projectPath: string, name: string, commitHash: string): Promise<void> {
+    await git.tag({ fs, dir: projectPath, ref: name, object: commitHash })
+  }
+
+  /** Files that differ between two commits: added, modified or deleted going from `fromRef` to `toRef`. */
+  public async changedPaths(
+    projectPath: string,
+    fromRef: string,
+    toRef: string
+  ): Promise<Array<{ path: string; change: 'added' | 'modified' | 'deleted' }>> {
+    const changes = await git.walk({
+      fs,
+      dir: projectPath,
+      trees: [git.TREE({ ref: fromRef }), git.TREE({ ref: toRef })],
+      map: async (filepath, [from, to]) => {
+        if (filepath === '.') return undefined
+        const [fromType, toType] = await Promise.all([from?.type(), to?.type()])
+        if (fromType === 'tree' || toType === 'tree') return undefined
+        if (!from) return { path: filepath, change: 'added' as const }
+        if (!to) return { path: filepath, change: 'deleted' as const }
+        const [fromOid, toOid] = await Promise.all([from.oid(), to.oid()])
+        return fromOid === toOid ? undefined : { path: filepath, change: 'modified' as const }
+      },
+      reduce: async (parent, children) => [...(parent ? [parent] : []), ...children.flat()].filter(Boolean)
+    })
+    return changes as Array<{ path: string; change: 'added' | 'modified' | 'deleted' }>
+  }
+
+  /** Puts the files of a commit in the working folder without moving HEAD, so the next commit records the return. */
+  public async restoreTree(projectPath: string, commitHash: string): Promise<void> {
+    await git.checkout({ fs, dir: projectPath, ref: commitHash, force: true, noUpdateHead: true })
+  }
+
   public async listFileHistory(projectPath: string, relativePath: string): Promise<string[]> {
     const commits = await git.log({ fs, dir: projectPath, filepath: relativePath, force: true })
     return commits.map((entry) => entry.oid)
   }
 
   public async log(projectPath: string): Promise<GitCommit[]> {
-    const entries = await git.log({ fs, dir: projectPath })
+    const entries = this.orderByAncestry(await git.log({ fs, dir: projectPath }))
     return Promise.all(
       entries.map(async (entry) => {
         const messageParts = entry.commit.message.trimEnd().split('\n')
@@ -97,6 +154,24 @@ export class GitAdapter {
     )
   }
 
+  /**
+   * Newest first along the parent chain. Commit times have one-second precision, so two saves in
+   * the same second would otherwise come back in an arbitrary order.
+   */
+  private orderByAncestry(entries: git.ReadCommitResult[]): git.ReadCommitResult[] {
+    if (entries.length < 2) return entries
+    const byOid = new Map(entries.map((entry) => [entry.oid, entry]))
+    const parentOids = new Set(entries.flatMap((entry) => entry.commit.parent))
+    const tip = entries.find((entry) => !parentOids.has(entry.oid)) ?? entries[0]
+    const ordered: git.ReadCommitResult[] = []
+    const seen = new Set<string>()
+    for (let current: git.ReadCommitResult | undefined = tip; current && !seen.has(current.oid); current = byOid.get(current.commit.parent[0] ?? '')) {
+      ordered.push(current)
+      seen.add(current.oid)
+    }
+    return [...ordered, ...entries.filter((entry) => !seen.has(entry.oid))]
+  }
+
   private async listTouchedPaths(projectPath: string, commitHash: string, parentHash?: string): Promise<string[]> {
     const touchedPaths = await git.walk({
       fs,
@@ -113,7 +188,8 @@ export class GitAdapter {
         const objectIds = await Promise.all(entries.map((entry) => entry?.oid()))
         return new Set(objectIds).size > 1 ? filepath : undefined
       },
-      reduce: async (_parent, children) => children.flat().filter(Boolean)
+      // Keep the entry's own result: dropping it lost every file, so each commit listed no paths.
+      reduce: async (parent, children) => [...(parent ? [parent] : []), ...children.flat()].filter(Boolean)
     })
     return touchedPaths
   }

@@ -10,21 +10,19 @@
 }
 
 html {
-  background:
-    radial-gradient(circle at top left, color-mix(in srgb, var(--pecie-color-accent) 18%, transparent), transparent 26%),
-    radial-gradient(circle at 85% 12%, color-mix(in srgb, var(--pecie-color-focus) 12%, transparent), transparent 20%),
-    radial-gradient(circle at bottom right, color-mix(in srgb, var(--pecie-color-accent) 10%, transparent), transparent 24%),
-    linear-gradient(180deg, color-mix(in srgb, var(--pecie-color-surfaceStrong) 12%, transparent), transparent 18%),
-    var(--pecie-color-background);
+  background: var(--pecie-color-background);
 }
 
-html[data-theme='dark'] {
-  background:
-    radial-gradient(circle at top left, color-mix(in srgb, var(--pecie-color-accent) 18%, transparent), transparent 26%),
-    radial-gradient(circle at 85% 12%, color-mix(in srgb, var(--pecie-color-focus) 12%, transparent), transparent 20%),
-    radial-gradient(circle at bottom right, color-mix(in srgb, var(--pecie-color-accent) 10%, transparent), transparent 24%),
-    linear-gradient(180deg, color-mix(in srgb, var(--pecie-color-surfaceStrong) 12%, transparent), transparent 18%),
-    var(--pecie-color-background);
+html {
+  /* Native widgets and scrollbars follow the theme instead of the browser defaults. */
+  accent-color: var(--pecie-color-accent);
+  caret-color: var(--pecie-color-accent);
+  scrollbar-color: color-mix(in srgb, var(--pecie-color-textMuted) 45%, transparent) transparent;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--pecie-color-accent) 26%, transparent);
+  color: var(--pecie-color-text);
 }
 
 body {
@@ -73,7 +71,7 @@ a:focus-visible,
   left: 1rem;
   top: 1rem;
   z-index: 200;
-  padding: 0.75rem 1rem;
+  padding: var(--pecie-space-md) var(--pecie-space-lg);
   border-radius: var(--pecie-radius-md);
   background: var(--pecie-color-accent);
   color: var(--pecie-color-accentText);

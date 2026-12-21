@@ -1,9 +1,9 @@
 /* ── Empty state decorator ── */
 .empty-state {
   display: grid;
-  gap: 0.6rem;
+  gap: var(--pecie-space-sm);
   justify-items: center;
-  padding: 2rem 1rem;
+  padding: var(--pecie-space-xxl) var(--pecie-space-lg);
   text-align: center;
 }
 
@@ -28,8 +28,8 @@
 
 /* ── Premium Empty State ── */
 .empty-state--premium {
-  padding: 4rem 2rem;
-  gap: 1rem;
+  padding: 4rem var(--pecie-space-xxl);
+  gap: var(--pecie-space-lg);
 }
 
 .empty-state__icon--large {
@@ -55,7 +55,7 @@
 
 .empty-state__actions {
   display: grid;
-  gap: 0.6rem;
+  gap: var(--pecie-space-sm);
   justify-items: center;
   max-width: 26rem;
 }

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { Banner, Button, Icon, timelineEventKinds } from '@pecie/ui'
 
 import { t } from '../i18n'
+import { timelineEventLabel } from './utils'
 import type { TimelineViewProps } from './types'
 import { getTimelineMetrics, getTimelineRenderWindow, TIMELINE_EVENT_RENDER_INCREMENT } from './timeline-utils'
 
@@ -36,27 +37,22 @@ export function TimelineView({
         <div className="workspace-view-kpis" aria-label={t(locale, 'timelineTitle')}>
           <div className="workspace-view-kpi">
             <strong>{timelineMetrics.totalEventCount}</strong>
-            <span>{t(locale, 'timelineTitle')}</span>
+            <span>{t(locale, 'timelineEventsCount')}</span>
           </div>
           <div className="workspace-view-kpi">
             <strong>{timelineMetrics.milestoneCount}</strong>
-            <span>{t(locale, 'timelineCreateMilestone')}</span>
+            <span>{t(locale, 'timelineMilestonesCount')}</span>
           </div>
           <div className="workspace-view-kpi">
             <strong>{timelineMetrics.inconsistentEventsCount}</strong>
-            <span>{t(locale, 'timelineRepair')}</span>
+            <span>{t(locale, 'timelineIssuesCount')}</span>
           </div>
         </div>
       </div>
 
       <div className="timeline-view-shell">
-        <aside className="timeline-view-sidebar">
-          <section className="context-card context-card--soft timeline-view-card">
-            <div className="context-card__heading">
-              <h3>{t(locale, 'timelineTitle')}</h3>
-              <span className="count-chip">{renderWindow.groups.length}</span>
-            </div>
-            <p className="muted-copy">{t(locale, 'timelineBody')}</p>
+        <div className="timeline-view-sidebar">
+          <section aria-label={t(locale, 'timelineTitle')} className="context-card context-card--soft timeline-view-card">
             <div className="context-card__actions">
               <Button
                 data-tutorial-id="timeline-compare-previous"
@@ -88,8 +84,8 @@ export function TimelineView({
             </div>
             {latestEvent ? (
               <div className="timeline-view-latest">
-                <span className="status-pill">{timelineEventKinds[latestEvent.kind].label}</span>
-                <strong>{latestEvent.label}</strong>
+                <span className="status-pill">{t(locale, `timelineKind_${latestEvent.kind}`)}</span>
+                <strong>{timelineEventLabel(locale, latestEvent.label)}</strong>
                 <span>
                   {new Date(latestEvent.createdAt).toLocaleString(locale)}
                 </span>
@@ -126,12 +122,14 @@ export function TimelineView({
                 onClick={async () => {
                   setTimelineBusy(true)
                   try {
-                    await onCreateMilestone({
+                    const created = await onCreateMilestone({
                       label: milestoneLabel.trim(),
                       noteMarkdown: milestoneNote.trim() || undefined
                     })
-                    setMilestoneLabel('')
-                    setMilestoneNote('')
+                    if (created) {
+                      setMilestoneLabel('')
+                      setMilestoneNote('')
+                    }
                   } finally {
                     setTimelineBusy(false)
                   }
@@ -144,7 +142,7 @@ export function TimelineView({
               </Button>
             </div>
           </section>
-        </aside>
+        </div>
 
         <div className="timeline-view-main">
           {timelineLoading ? (
@@ -161,8 +159,8 @@ export function TimelineView({
                 {renderWindow.groups.map((group) => (
                   <section className="timeline-group" key={group.groupId} role="listitem">
                     <header className="timeline-group__header">
-                      <strong>{group.label}</strong>
-                      <span>{group.sessionLabel}</span>
+                      <strong>{new Date(`${group.dayKey}T12:00:00`).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}</strong>
+                      <span>{t(locale, 'timelineGroupEvents', { count: String(group.events.length) })}</span>
                     </header>
                     <ul className="timeline-list">
                       {group.events.map((event) => {
@@ -174,8 +172,8 @@ export function TimelineView({
                             </div>
                             <div className="timeline-item__body">
                               <div className="timeline-item__meta">
-                                <strong>{event.label}</strong>
-                                <span>{presentation.label}</span>
+                                <strong>{timelineEventLabel(locale, event.label)}</strong>
+                                <span>{t(locale, `timelineKind_${event.kind}`)}</span>
                               </div>
                               <div className="timeline-item__submeta">
                                 <span>{new Date(event.createdAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span>

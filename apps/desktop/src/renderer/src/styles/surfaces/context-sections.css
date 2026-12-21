@@ -1,42 +1,54 @@
-/* ── Collapsible Context Section ── */
+/* ── Collapsible Context Section: a hairline-separated group, not a box ── */
 .context-section {
   display: grid;
   gap: 0;
-  border: 1px solid var(--pecie-color-borderSubtle);
-  border-radius: var(--pecie-radius-lg);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 18%, transparent), transparent 48%),
-    var(--pecie-color-background);
-  overflow: hidden;
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 24%, transparent),
-    0 10px 24px color-mix(in srgb, black 4%, transparent);
+  border-top: 1px solid var(--pecie-color-borderSubtle);
+}
+
+.context-section__heading {
+  margin: 0;
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-compact-size);
+  font-weight: 650;
 }
 
 .context-section__toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--pecie-space-md);
   width: 100%;
-  padding: 0.8rem 0.88rem;
+  padding: var(--pecie-space-md) var(--pecie-space-xs);
   border: none;
+  border-radius: var(--pecie-radius-md);
   background: transparent;
   color: var(--pecie-color-text);
   cursor: pointer;
+  font: inherit;
   text-align: left;
+  transition: background-color var(--pecie-transition-fast);
 }
 
-.context-section__toggle h3 {
-  margin: 0;
-  font-family: var(--pecie-font-ui);
-  font-size: 0.95rem;
+.context-section__toggle:hover {
+  background: var(--pecie-color-surfaceHover);
+}
+
+/* Cards inside a section are plain groups: the section is already the container. */
+.context-section .context-card {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .context-section__body {
   display: grid;
-  gap: 0.8rem;
-  padding: 0 0.88rem 0.88rem;
+  gap: var(--pecie-space-md);
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-small-size);
+  line-height: 1.5;
+  padding: 0 var(--pecie-space-xs) var(--pecie-space-lg);
   overflow: hidden;
   transition: max-height 200ms ease, opacity 200ms ease, padding 200ms ease;
 }
@@ -53,18 +65,14 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.65rem 0.85rem;
-  border: 1px solid color-mix(in srgb, var(--pecie-color-accent) 18%, var(--pecie-color-borderSubtle));
-  border-radius: var(--pecie-radius-lg);
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--pecie-color-accent) 4%, transparent), transparent 50%),
-    var(--pecie-color-background);
+  gap: var(--pecie-space-md);
+  padding-block: var(--pecie-space-sm);
+  border-block: 1px solid var(--pecie-color-borderSubtle);
 }
 
 .context-selection-bar div {
   display: grid;
-  gap: 0.1rem;
+  gap: var(--pecie-space-xxs);
   min-width: 0;
 }
 
@@ -82,42 +90,111 @@
   font-size: var(--pecie-caption-size);
 }
 
-@media (max-width: 900px) {
-.context-metric-row {
-    grid-template-columns: 1fr;
-  }
+
+/* ── Page outline: headings of the open page, indented by level ── */
+.document-outline {
+  display: grid;
+  gap: var(--pecie-space-xxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-/* ── Context Session Card ── */
-.context-session-card {
+.document-outline li {
+  padding-inline-start: calc(var(--outline-depth, 0) * var(--pecie-space-md));
+}
+
+.document-outline__item {
+  display: block;
+  width: 100%;
+  padding: var(--pecie-space-xs) var(--pecie-space-sm);
+  border: 0;
+  border-radius: var(--pecie-radius-sm);
+  background: none;
+  color: var(--pecie-color-text);
+  font: inherit;
+  font-size: var(--pecie-small-size);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.document-outline__item:hover {
+  background: var(--pecie-color-surfaceHover);
+}
+
+.document-outline__item:focus-visible {
+  outline: 2px solid var(--pecie-color-focus);
+  outline-offset: 1px;
+}
+
+/* ── Backlinks: pages and research notes that point at the open page ── */
+.backlink-list {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.75rem;
-  padding: 0.72rem 0.9rem;
-  border: 1px solid color-mix(in srgb, var(--pecie-color-success) 18%, var(--pecie-color-borderSubtle));
-  border-radius: var(--pecie-radius-lg);
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--pecie-color-success) 5%, transparent), transparent 50%),
-    linear-gradient(180deg, color-mix(in srgb, white 18%, transparent), transparent 48%),
-    var(--pecie-color-background);
-  font-family: var(--pecie-font-ui);
+  gap: var(--pecie-space-xxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backlink-list__item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--pecie-space-sm);
+  width: 100%;
+  padding: var(--pecie-space-xs) var(--pecie-space-sm);
+  border: 0;
+  border-radius: var(--pecie-radius-sm);
+  background: none;
+  color: var(--pecie-color-text);
+  font: inherit;
+  font-size: var(--pecie-small-size);
+  text-align: start;
+  cursor: pointer;
+}
+
+.backlink-list__item span {
+  overflow-wrap: anywhere;
+}
+
+.backlink-list__item small {
+  color: var(--pecie-color-textMuted);
+}
+
+.backlink-list__item:hover {
+  background: var(--pecie-color-surfaceHover);
+}
+
+.backlink-list__item:focus-visible {
+  outline: 2px solid var(--pecie-color-focus);
+  outline-offset: 1px;
+}
+
+/* ── Page details: status, tags, summary and export inclusion of the open page ── */
+.page-details {
+  display: grid;
+  gap: var(--pecie-space-sm);
+}
+
+.page-details textarea {
+  resize: vertical;
+}
+
+.page-details__check {
+  display: flex;
+  align-items: center;
+  gap: var(--pecie-space-sm);
+  font-size: var(--pecie-small-size);
+  cursor: pointer;
+}
+
+.page-details__check input {
+  accent-color: var(--pecie-color-accent);
+}
+
+.page-details__error {
+  margin: 0;
+  color: var(--pecie-color-danger);
   font-size: var(--pecie-small-size);
 }
-
-.context-session-card__title {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--pecie-color-success);
-  font-weight: 600;
-}
-
-.context-session-card__stats {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  color: var(--pecie-color-textMuted);
-  font-weight: 600;
-}
-

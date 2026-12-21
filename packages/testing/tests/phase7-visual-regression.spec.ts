@@ -30,7 +30,7 @@ async function launch(theme: 'light' | 'dark'): Promise<{ app: ElectronApplicati
       onboardingCompleted: true
     })
   )
-  const app = await electron.launch({ args: ['--no-sandbox', appEntryPath], env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', HOME: home } })
+  const app = await electron.launch({ args: ['--no-sandbox', '--lang=en-US', appEntryPath], env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', HOME: home } })
   let page: Page | undefined
   for (let attempt = 0; attempt < 60 && !page; attempt += 1) {
     page = (await app.windows()).find((entry) => !entry.url().startsWith('data:text/html'))

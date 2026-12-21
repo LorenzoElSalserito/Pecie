@@ -47,7 +47,7 @@ async function launchDesktop(): Promise<{
   const homeDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-e2e-home-'))
   const workspaceDirectory = await seedSettings(homeDirectory)
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: {
       ...process.env,
       ELECTRON_DISABLE_SANDBOX: '1',
@@ -81,7 +81,7 @@ async function createBlankProject(page: Page, projectTitle: string): Promise<voi
 
 async function openPrimaryDocument(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Show structure' }).click()
-  await page.getByRole('treeitem', { name: /Scheda progetto/ }).click()
+  await page.getByRole('treeitem', { name: /Project sheet/ }).click()
   await expect(page.getByLabel('Document title')).toBeVisible()
 }
 

@@ -4,6 +4,8 @@ import path from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { readUserError } from '@pecie/schemas'
+
 import { ProjectFileSystem } from '../fs/project-file-system'
 import { ProjectService } from './project-service'
 import { ExportService } from './export-service'
@@ -392,6 +394,44 @@ describe('ExportService', () => {
     expect(capturedArgs[capturedArgs.indexOf('--css') + 1]).toContain('exports/themes/github-markdown.css')
   })
 
+  it('embeds the bundled typefaces of the theme and of the text in pdf exports', async () => {
+    const project = await createProject('blank')
+    const pagePath = path.join(project.projectPath, 'docs/chapters/documento-iniziale.md')
+    await writeFile(pagePath, `${await readFile(pagePath, 'utf8')}\n\nA [quiet harbour]{.font-lora} at dawn.\n`, 'utf8')
+    const outputPath = path.join(project.projectPath, 'exports/out/blank-fonts.pdf')
+    let fontCss = ''
+    let cssArgs: string[] = []
+    const exportService = new ExportService(
+      new ProjectFileSystem(),
+      async (_file, args) => {
+        cssArgs = args.filter((_arg, index) => args[index - 1] === '--css')
+        fontCss = await readFile(cssArgs[0] ?? '', 'utf8')
+        await writeFile(outputPath, '%PDF-1.7\n', 'utf8')
+        return {}
+      },
+      createRuntimeResolverStub('/bundled/runtime/pandoc'),
+      ['/missing/fonts', path.resolve(__dirname, '../../../../apps/desktop/src/renderer/src/asset/fonts')]
+    )
+
+    const response = await exportService.exportDocument({
+      projectPath: project.projectPath,
+      profileId: 'blank-markdown-pdf',
+      format: 'pdf',
+      outputPath,
+      scope: 'whole-project'
+    })
+
+    expect(response.success).toBe(true)
+    expect(cssArgs[0]).toMatch(/pecie-fonts\.css$/)
+    expect(cssArgs[1]).toContain('exports/themes/github-markdown.css')
+    expect(cssArgs.at(-1)).toMatch(/pecie-font-widths\.css$/)
+    for (const family of ['Source Serif 4', 'IBM Plex Mono', 'Lora']) {
+      expect(fontCss).toContain(`font-family: '${family}';`)
+    }
+    expect(fontCss).not.toContain("font-family: 'Inter';")
+    expect(fontCss).toContain(".font-lora { font-family: 'Lora'")
+  })
+
   it('requires a bundled weasyprint sidecar for markdown-style pdf exports', async () => {
     const project = await createProject('blank')
     const outputPath = path.join(project.projectPath, 'exports/out/blank-markdown.pdf')
@@ -478,6 +518,30 @@ describe('ExportService', () => {
     expect(response.log[0]).toMatch(/export-write-guard/i)
   })
 
+  it('hands titles and names to pandoc as plain text, not as Markdown', async () => {
+    const project = await createProject('blank')
+    const manifestPath = path.join(project.projectPath, 'project.json')
+    const metadata = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>
+    await writeFile(manifestPath, JSON.stringify({ ...metadata, title: 'A <work> & *study* "now"' }))
+    let payload = ''
+    const exportService = new ExportService(
+      new ProjectFileSystem(),
+      async (_command, args) => {
+        payload = await readFile(args[0]!, 'utf8')
+        return { stdout: '', stderr: '' }
+      },
+      createRuntimeResolverStub()
+    )
+    await exportService.exportDocument({
+      projectPath: project.projectPath,
+      profileId: 'blank-html',
+      format: 'html',
+      outputPath: path.join(project.projectPath, 'exports/out/title.html'),
+      scope: 'whole-project'
+    })
+    expect(payload).toContain(String.raw`title: "A \\<work\\> \\& \\*study\\* \"now\""`)
+  })
+
   it('normalizes pandoc template errors with file and line information', async () => {
     const project = await createProject('thesis')
     const outputPath = path.join(project.projectPath, 'exports/out/thesis-preview.pdf')
@@ -501,7 +565,7 @@ describe('ExportService', () => {
 
     expect(response.success).toBe(false)
     expect(response.log[0]).toContain('exports/templates/thesis/default.tex')
-    expect(response.log[0]).toContain('riga 27')
+    expect(readUserError(response.log[0])?.params.line).toBe('27')
     expect(response.log[0]).toContain('Undefined control sequence')
   })
 
@@ -532,8 +596,8 @@ describe('ExportService', () => {
 
     expect(response.success).toBe(false)
     expect(response.log[0]).toContain('exports/templates/thesis/default.tex')
-    expect(response.log[0]).toContain('riga 41')
-    expect(response.log[0]).toMatch(/Missing \\begin\{document\}/)
+    expect(readUserError(response.log[0])?.params.line).toBe('41')
+    expect(readUserError(response.log[0])?.params.detail).toContain('Missing \\begin{document}')
   })
 
   it('reports invalid export profiles in diagnostics', async () => {
@@ -585,7 +649,8 @@ describe('ExportService', () => {
 
     const diagnostic = response.diagnostics.find((entry) => entry.profileId === 'unknown-format')
     expect(diagnostic).toBeDefined()
-    expect(diagnostic?.message).toMatch(/format.*non supportato/i)
+    expect(readUserError(diagnostic?.message ?? '')?.code).toBe('export-profile-invalid')
+    expect(diagnostic?.message).toMatch(/format/)
   })
 
   it('flags profiles whose engine is not allowed for the chosen format', async () => {
@@ -612,7 +677,190 @@ describe('ExportService', () => {
 
     const diagnostic = response.diagnostics.find((entry) => entry.profileId === 'bad-engine')
     expect(diagnostic).toBeDefined()
-    expect(diagnostic?.message).toMatch(/engine.*non valido/i)
+    expect(readUserError(diagnostic?.message ?? '')?.code).toBe('export-profile-invalid')
+    expect(diagnostic?.message).toMatch(/engine/)
+  })
+
+  async function addProfile(projectPath: string, id: string, fields: Record<string, unknown>): Promise<void> {
+    await new ProjectFileSystem().writeJson(projectPath, `exports/profiles/${id}.json`, {
+      id,
+      schemaVersion: 1,
+      label: id,
+      include: {},
+      output: { filenameFrom: 'project.title', directory: 'exports/out' },
+      ...fields
+    })
+  }
+
+  it('exports plain text through the template of the profile, in the file and in the preview', async () => {
+    const project = await createProject('thesis')
+    const fileSystem = new ProjectFileSystem()
+    const template = 'exports/packs/letter.txt'
+    await fileSystem.writeText(project.projectPath, template, '$pecie-institution$\n$body$')
+    await addProfile(project.projectPath, 'letter-txt', { format: 'txt', template })
+    const runs: Array<{ args: string[]; input: string }> = []
+    const exportService = new ExportService(
+      fileSystem,
+      async (_file, args) => {
+        runs.push({ args, input: await readFile(args[0], 'utf8') })
+        await writeFile(args[args.indexOf('-o') + 1], `from the template ${runs.length}`, 'utf8')
+        return {}
+      },
+      createRuntimeResolverStub()
+    )
+
+    const outputPath = path.join(project.projectPath, 'exports/out/letter.txt')
+    const request = { projectPath: project.projectPath, profileId: 'letter-txt', scope: 'whole-project' as const }
+    const response = await exportService.exportDocument({ ...request, format: 'txt', outputPath })
+
+    expect(response.success).toBe(true)
+    expect(await readFile(outputPath, 'utf8')).toBe('from the template 1')
+    expect(runs[0].args).toEqual(
+      expect.arrayContaining(['-t', 'plain', '--wrap=preserve', '--template', path.join(project.projectPath, template)])
+    )
+    expect(runs[0].input).toContain('pecie-document-kind: "thesis"')
+    expect(runs[0].input).toMatch(/pecie-date: "\d{1,2} \p{L}+ \d{4}"/u)
+
+    // The template may have changed since the last preview, so the text is never taken from the cache.
+    expect((await exportService.renderPreview(request, 'performance')).previewText).toBe('from the template 2')
+    expect((await exportService.renderPreview(request, 'performance')).previewText).toBe('from the template 3')
+  })
+
+  it('lays out the PDF with the page masters of a pack, filled in with the project', async () => {
+    const project = await createProject('thesis')
+    const fileSystem = new ProjectFileSystem()
+    const pageLayout = 'exports/packs/pages/pack.json'
+    const pack = {
+      format: 'pecie-template-pack',
+      formatVersion: 1,
+      id: 'org.example.pages',
+      version: '1.0.0',
+      title: 'Pages',
+      publisher: { name: 'Example' },
+      license: 'MIT',
+      compatibility: { pecie: '>=0.2.15' },
+      assets: [{ path: 'logo.svg', kind: 'brand-asset', sha256: '0'.repeat(64), size: 6 }],
+      bindings: [{ id: 'kind', source: 'project.documentKind' }],
+      pageMasters: [
+        {
+          id: 'cover',
+          role: 'cover',
+          size: { width: 210, height: 297 },
+          margins: { top: 0, right: 0, bottom: 0, left: 0 },
+          zones: [
+            {
+              id: 'zone',
+              layout: 'stack',
+              frame: { x: 10, y: 10, width: 50, height: 50 },
+              blocks: [
+                { id: 'logo', kind: 'logo', assetPath: 'logo.svg' },
+                { id: 'kind', kind: 'metadata', binding: 'kind' }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+    await fileSystem.writeJson(project.projectPath, pageLayout, pack)
+    await addProfile(project.projectPath, 'pages', { format: 'pdf', engine: 'weasyprint', pageLayout, toc: true })
+    const runs: Array<{ args: string[]; css: string; template: string }> = []
+    const exportService = new ExportService(
+      fileSystem,
+      async (_file, args) => {
+        runs.push({
+          args,
+          // The stylesheet of the layout comes before the last, which only sets the widths of the fonts.
+          css: await readFile(args.filter((_arg, index) => args[index - 1] === '--css').at(-2) ?? '', 'utf8'),
+          template: await readFile(args[args.indexOf('--template') + 1], 'utf8')
+        })
+        return {}
+      },
+      createRuntimeResolverStub()
+    )
+    const request = {
+      projectPath: project.projectPath,
+      profileId: 'pages',
+      format: 'pdf' as const,
+      outputPath: path.join(project.projectPath, 'exports/out/pages.pdf'),
+      scope: 'whole-project' as const
+    }
+
+    // Every image has to be there: WeasyPrint would leave it out without a word.
+    expect((await exportService.exportDocument(request)).success).toBe(false)
+    expect(runs).toEqual([])
+
+    await fileSystem.writeText(project.projectPath, 'exports/packs/pages/logo.svg', '<svg/>')
+    expect((await exportService.exportDocument(request)).success).toBe(true)
+    expect(runs[0].args).toEqual(expect.arrayContaining(['--section-divs', '--toc', '--standalone']))
+    expect(runs[0].css).toContain('@page pecie-cover:right')
+    expect(runs[0].template).toMatch(/>(Tesi|Thesis)</)
+    expect(runs[0].template).toContain('exports/packs/pages/logo.svg')
+  })
+
+  it('keeps writing plain text without pandoc when the profile has no template', async () => {
+    const project = await createProject('blank')
+    await addProfile(project.projectPath, 'plain-txt', { format: 'txt' })
+    const outputPath = path.join(project.projectPath, 'exports/out/plain.txt')
+    const response = await new ExportService(
+      new ProjectFileSystem(),
+      async () => {
+        throw new Error('pandoc must not run')
+      },
+      createRuntimeResolverStub()
+    ).exportDocument({
+      projectPath: project.projectPath,
+      profileId: 'plain-txt',
+      format: 'txt',
+      outputPath,
+      scope: 'whole-project'
+    })
+
+    expect(response.success).toBe(true)
+    expect(await readFile(outputPath, 'utf8')).toMatch(/^blank demo\n\n/)
+  })
+
+  it('gives template metadata only to profiles with a template or a theme', async () => {
+    const project = await createProject('thesis')
+    await addProfile(project.projectPath, 'bare-docx', { format: 'docx' })
+    let input = ''
+    await new ExportService(
+      new ProjectFileSystem(),
+      async (_file, args) => {
+        input = await readFile(args[0], 'utf8')
+        return {}
+      },
+      createRuntimeResolverStub()
+    ).exportDocument({
+      projectPath: project.projectPath,
+      profileId: 'bare-docx',
+      format: 'docx',
+      outputPath: path.join(project.projectPath, 'exports/out/bare.docx'),
+      scope: 'whole-project'
+    })
+
+    expect(input).toContain('pecie-authors:')
+    expect(input).not.toMatch(/pecie-(subtitle|date|institution|document-kind)/)
+  })
+
+  it('flags a reference document that is missing or is not a real docx file', async () => {
+    const project = await createProject('blank')
+    const fileSystem = new ProjectFileSystem()
+    await fileSystem.writeText(project.projectPath, 'exports/themes/fake.docx', 'only text')
+    await fileSystem.writeText(project.projectPath, 'exports/themes/paper.docx', 'PK\u0003\u0004')
+    await addProfile(project.projectPath, 'missing-docx', { format: 'docx', theme: 'exports/themes/none.docx' })
+    await addProfile(project.projectPath, 'fake-docx', { format: 'docx', theme: 'exports/themes/fake.docx' })
+    await addProfile(project.projectPath, 'paper-docx', { format: 'docx', theme: 'exports/themes/paper.docx' })
+
+    const { profiles, diagnostics } = await new ExportService(fileSystem).listProfiles({
+      projectPath: project.projectPath
+    })
+
+    expect(diagnostics.map((entry) => entry.profileId).sort()).toEqual(['fake-docx', 'missing-docx'])
+    expect(diagnostics.map((entry) => readUserError(entry.message)?.code)).toEqual([
+      'export-profile-invalid',
+      'export-profile-invalid'
+    ])
+    expect(profiles.map((profile) => profile.id)).toContain('paper-docx')
   })
 
   it('flags profiles whose template file is missing', async () => {
@@ -640,7 +888,8 @@ describe('ExportService', () => {
 
     const diagnostic = response.diagnostics.find((entry) => entry.profileId === 'missing-template')
     expect(diagnostic).toBeDefined()
-    expect(diagnostic?.message).toMatch(/template non trovato/i)
+    expect(readUserError(diagnostic?.message ?? '')?.code).toBe('export-profile-invalid')
+    expect(diagnostic?.message).toMatch(/template/)
   })
 
   it('flags profiles whose theme JSON is malformed', async () => {
@@ -673,7 +922,8 @@ describe('ExportService', () => {
 
     const diagnostic = response.diagnostics.find((entry) => entry.profileId === 'broken-theme')
     expect(diagnostic).toBeDefined()
-    expect(diagnostic?.message).toMatch(/theme JSON non valido/i)
+    expect(readUserError(diagnostic?.message ?? '')?.code).toBe('export-profile-invalid')
+    expect(diagnostic?.message).toMatch(/theme JSON/)
   })
 
   it('flags profiles whose citation profile cannot be resolved', async () => {
@@ -701,7 +951,7 @@ describe('ExportService', () => {
 
     const diagnostic = response.diagnostics.find((entry) => entry.profileId === 'missing-citation')
     expect(diagnostic).toBeDefined()
-    expect(diagnostic?.message).toMatch(/citation profile non trovato/i)
+    expect(readUserError(diagnostic?.message ?? '')?.code).toBe('citation-profile-invalid')
   })
 
   it('flags profiles with a future schemaVersion as missing migration', async () => {
@@ -728,6 +978,7 @@ describe('ExportService', () => {
 
     const diagnostic = response.diagnostics.find((entry) => entry.profileId === 'from-the-future')
     expect(diagnostic).toBeDefined()
-    expect(diagnostic?.message).toMatch(/non supportato.*migration 2->3 assente/i)
+    expect(readUserError(diagnostic?.message ?? '')?.code).toBe('export-profile-invalid')
+    expect(diagnostic?.message).toMatch(/no migration 2->3/)
   })
 })

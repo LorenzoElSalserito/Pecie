@@ -51,15 +51,15 @@ export function FontPicker({ locale, value, onChange, defaultExpanded = false }:
     <div className="font-picker" data-testid="font-picker">
       <div className="font-picker__current" style={{ fontFamily: fontFamilyStack(current) }}>
         <div className="font-picker__current-copy">
-          <span className="eyebrow">{t(locale, 'fontPickerCurrent')}</span>
+          <span className="font-picker__label">{t(locale, 'fontPickerCurrent')}</span>
           <strong className="font-picker__current-name" data-testid="font-picker-current">
             {current.label}
           </strong>
           <span className="font-picker__meta">
             {fontMeta(locale, current)}
-            {current.ui ? ` · ${t(locale, 'fontPickerAppliesUi')}` : ''}
           </span>
           <p className="font-picker__sample">{t(locale, 'fontPickerSample')}</p>
+          <p className="font-picker__hint">{t(locale, 'fontPreferenceHint')}</p>
         </div>
         <Button
           aria-controls={listId}
@@ -141,7 +141,6 @@ export function FontPicker({ locale, value, onChange, defaultExpanded = false }:
                     </span>
                     <span className="font-picker__option-meta">
                       {t(locale, `fontCategory_${font.category}`)}
-                      {font.ui ? ` · ${t(locale, 'fontPickerAppliesUi')}` : ''}
                     </span>
                     {selected ? <Icon className="font-picker__option-check" name="check-lg" /> : null}
                   </label>

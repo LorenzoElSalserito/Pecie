@@ -1,3 +1,4 @@
+import { UserFacingError } from '@pecie/schemas'
 import type {
   AuthorProfile,
   CreateCheckpointRequest,
@@ -36,7 +37,7 @@ function toGitIdentity(author: AuthorProfile): { name: string; email: string } {
   }
 }
 
-function emptyTimelineSnapshot(nowIso: string): TimelineSnapshot {
+export function emptyTimelineSnapshot(nowIso: string): TimelineSnapshot {
   return {
     version: '1.0.0',
     generatedAt: nowIso,
@@ -53,7 +54,7 @@ function emptyTimelineSnapshot(nowIso: string): TimelineSnapshot {
   }
 }
 
-function emptyMilestonesSnapshot(nowIso: string): MilestonesSnapshot {
+export function emptyMilestonesSnapshot(nowIso: string): MilestonesSnapshot {
   return {
     version: '1.0.0',
     generatedAt: nowIso,
@@ -126,7 +127,7 @@ export class HistoryService {
   public async createMilestone(input: CreateMilestoneRequest): Promise<CreateMilestoneResponse> {
     const hasChanges = await this.git.hasChanges(input.projectPath)
     if (!hasChanges) {
-      throw new Error('La milestone richiede modifiche non ancora registrate.')
+      throw new UserFacingError('milestone-no-changes')
     }
 
     await this.git.addAll(input.projectPath)
@@ -137,7 +138,7 @@ export class HistoryService {
     )
     const { event } = await this.writeTimelineMaterialization(input.projectPath)
     if (!event) {
-      throw new Error('Impossibile materializzare la milestone.')
+      throw new Error('Could not materialize the milestone.')
     }
 
     return { event }
@@ -202,7 +203,7 @@ export class HistoryService {
       after: {
         content: input.currentContent,
         createdAt: new Date().toISOString(),
-        label: 'Versione corrente'
+        label: ''
       }
     }
   }
@@ -222,14 +223,14 @@ export class HistoryService {
         before: {
           content: input.currentContent,
           createdAt: new Date().toISOString(),
-          label: 'Versione corrente'
+          label: ''
         },
         after: {
           content: baseline.bodyContent,
           createdAt: baseline.createdAt,
           label: baseline.label
         },
-        warning: 'Il ripristino puo reintrodurre testo eliminato o sostituire contenuto divergente.'
+        warning: ''
       }
     }
   }
@@ -262,6 +263,41 @@ export class HistoryService {
     return baseline.bodyContent.slice(boundedStart, boundedEnd)
   }
 
+  /**
+   * Brings the whole project back to an earlier commit without erasing anything: unsaved work is
+   * first kept in a checkpoint, then the old state is recorded as a new restore commit.
+   */
+  public async guidedReset(input: {
+    projectPath: string
+    commitHash: string
+    authorProfile: AuthorProfile
+  }): Promise<{ safetyCheckpointCreated: boolean; restoredPaths: number }> {
+    const head = await this.git.revParseHead(input.projectPath)
+    let safetyCheckpointCreated = false
+    if (await this.git.hasChanges(input.projectPath)) {
+      await this.git.addAll(input.projectPath)
+      await this.git.commit(
+        input.projectPath,
+        commitMessageFormat.checkpoint({ label: `Before guided reset to ${input.commitHash.slice(0, 7)}` }),
+        toGitIdentity(input.authorProfile)
+      )
+      safetyCheckpointCreated = true
+    }
+    const from = safetyCheckpointCreated ? await this.git.revParseHead(input.projectPath) : head
+    const changes = await this.git.changedPaths(input.projectPath, from, input.commitHash)
+    await this.git.restoreTree(input.projectPath, input.commitHash)
+    await this.git.addAll(input.projectPath)
+    if (await this.git.hasChanges(input.projectPath)) {
+      await this.git.commit(
+        input.projectPath,
+        commitMessageFormat.restore({ label: `Guided reset to ${input.commitHash.slice(0, 7)}` }),
+        toGitIdentity(input.authorProfile)
+      )
+    }
+    await this.writeTimelineMaterialization(input.projectPath)
+    return { safetyCheckpointCreated, restoredPaths: changes.length }
+  }
+
   public async commitRestore(input: {
     projectPath: string
     sourceTimelineEventId: string
@@ -274,7 +310,7 @@ export class HistoryService {
       sourceEvent = rebuilt.snapshot.events.find((event) => event.timelineEventId === input.sourceTimelineEventId)
     }
     if (!sourceEvent) {
-      throw new Error(`Evento timeline non trovato: ${input.sourceTimelineEventId}`)
+      throw new Error(`Timeline event not found: ${input.sourceTimelineEventId}`)
     }
 
     await this.git.addAll(input.projectPath)
@@ -285,7 +321,7 @@ export class HistoryService {
     )
     const { event } = await this.writeTimelineMaterialization(input.projectPath)
     if (!event) {
-      throw new Error('Impossibile materializzare il restore.')
+      throw new Error('Could not materialize the restore.')
     }
     return event
   }
@@ -321,7 +357,7 @@ export class HistoryService {
       if (!commitHash) {
         return {
           kind: 'previous-version',
-          label: 'Nessuna versione precedente',
+          label: '',
           createdAt: new Date().toISOString(),
           rawContent: '',
           bodyContent: ''
@@ -332,7 +368,7 @@ export class HistoryService {
       const rawContent = await this.git.showFile(projectPath, commitHash, relativePath)
       return {
         kind: 'previous-version',
-        label: 'Versione precedente',
+        label: '',
         createdAt: commit?.createdAt ?? new Date().toISOString(),
         rawContent,
         bodyContent: this.extractDocumentBody(rawContent)
@@ -346,7 +382,7 @@ export class HistoryService {
       sourceEvent = rebuilt.snapshot.events.find((event) => event.timelineEventId === baseline.timelineEventId)
     }
     if (!sourceEvent) {
-      throw new Error(`Evento timeline non trovato: ${baseline.timelineEventId}`)
+      throw new Error(`Timeline event not found: ${baseline.timelineEventId}`)
     }
 
     const rawContent = await this.git.showFile(projectPath, sourceEvent.commitHash, relativePath)

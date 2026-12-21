@@ -14,9 +14,10 @@ import {
 } from '@pecie/schemas'
 
 import { t } from '../i18n'
+import { savePendingText } from '../hooks/pending-saves'
 import type { ExportDialogProps, ExportFormatId, TemplateId } from './types'
 import { exportFormats } from './types'
-import { buildExportFilePath, formatTemplateLabel } from './utils'
+import { buildExportFilePath, describeError, formatTemplateLabel, exportProfileLabel, localizeLogLine } from './utils'
 import { ExportLog, ExportProfileDetails } from './export/ExportDetails'
 import { ExportPreviewPane } from './export/ExportPreviewPane'
 
@@ -86,6 +87,14 @@ function getProfileSupportDecision(
   }
 }
 
+/** The first profile that can export with the components available, or the first candidate if none can. */
+function firstReadyProfile<T extends ListExportProfilesResponse['profiles'][number]>(candidates: T[], capabilities: RuntimeCapabilityReport[]): T | undefined {
+  if (capabilities.length === 0) {
+    return candidates[0]
+  }
+  return candidates.find((profile) => getProfileSupportDecision(profile, capabilities)?.supported) ?? candidates[0]
+}
+
 export function ExportDialog({
   open,
   locale,
@@ -115,8 +124,10 @@ export function ExportDialog({
   const profilesForSelectedFormat = exportProfiles.filter((profile) => profile.format === selectedFormat)
   const selectedProfile =
     profilesForSelectedFormat.find((profile) => profile.id === selectedProfileId) ??
-    profilesForSelectedFormat.find((profile) => profileFamilyPrefix(profile.id) === projectProfileFamily) ??
-    profilesForSelectedFormat[0]
+    firstReadyProfile(
+      [...profilesForSelectedFormat.filter((profile) => profileFamilyPrefix(profile.id) === projectProfileFamily), ...profilesForSelectedFormat],
+      runtimeCapabilities
+    )
   const format = selectedProfile?.format ?? 'pdf'
   const exportPreviewPreference = selectedProfile
     ? appSettings.preview.exportPreview.byProfile[selectedProfile.id]
@@ -210,10 +221,17 @@ export function ExportDialog({
         setExportProfileDiagnostics(response.diagnostics)
         setRuntimeCapabilities(capabilitiesResponse.capabilities)
         setRuntimeVersion(capabilitiesResponse.runtimeVersion)
-        const defaultProfile =
-          response.profiles.find((profile) => profile.id === project.manifest.defaultExportProfile) ??
-          response.profiles.find((profile) => profile.id === response.defaultProfileId) ??
-          response.profiles[0]
+        const preferred = response.profiles.find((profile) => profile.id === project.manifest.defaultExportProfile)
+        const defaultProfile = firstReadyProfile(
+          [
+            ...(preferred ? [preferred] : []),
+            // A ready profile of the same format beats a preferred one that needs components Pecie does not ship.
+            ...response.profiles.filter((profile) => profile.format === (preferred?.format ?? 'pdf')),
+            ...response.profiles.filter((profile) => profile.id === response.defaultProfileId),
+            ...response.profiles
+          ],
+          capabilitiesResponse.capabilities
+        )
         setSelectedProfileId(defaultProfile?.id ?? '')
         setSelectedFormat((current) => {
           if (response.profiles.some((profile) => profile.format === current)) {
@@ -229,7 +247,7 @@ export function ExportDialog({
 
         setRuntimeCapabilities([])
         setRuntimeVersion(undefined)
-        setRuntimeError(error instanceof Error ? error.message : 'Unable to load export components.')
+        setRuntimeError(describeError(locale, error, 'exportRuntimeLoadFailed'))
       })
       .finally(() => {
         if (!ignore) {
@@ -240,7 +258,7 @@ export function ExportDialog({
     return () => {
       ignore = true
     }
-  }, [open, project])
+  }, [locale, open, project])
 
   if (!open || !project) {
     return null
@@ -248,6 +266,11 @@ export function ExportDialog({
 
   const currentProject = project
   const defaultExportDirectory = `${currentProject.projectPath}/exports/out`
+
+  /** The export reads the project's files, so the last words typed must be there. */
+  async function requireSavedText(): Promise<void> {
+    if (!(await savePendingText())) throw new Error(t(locale, 'pendingTextNotSaved'))
+  }
 
   async function finalizeExport(): Promise<void> {
     if (!selectedProfile) {
@@ -258,6 +281,7 @@ export function ExportDialog({
     setLogLines([])
     setExportStepState('export-writing')
     try {
+      await requireSavedText()
       const response: ExportDocumentResponse = await window.pecie.invokeSafe('export:document', {
         projectPath: currentProject.projectPath,
         format,
@@ -267,10 +291,17 @@ export function ExportDialog({
         profileId: selectedProfile.id,
         citationProfileId: currentProject.project.defaultCitationProfileId
       })
-      setLogLines(response.log)
+      setLogLines(
+        response.success
+          ? [
+              t(locale, 'exportDone', { profile: exportProfileLabel(locale, selectedProfile) }),
+              t(locale, 'exportSavedTo', { path: response.outputPath ?? outputPath })
+            ]
+          : response.log.map((line) => localizeLogLine(locale, line))
+      )
       setExportStepState(response.success ? 'export-done' : 'export-error')
     } catch (error: unknown) {
-      setLogLines([error instanceof Error ? error.message : 'Export failed'])
+      setLogLines([describeError(locale, error, 'exportFailed')])
       setExportStepState('export-error')
     } finally {
       setBusy(false)
@@ -291,6 +322,7 @@ export function ExportDialog({
     setLogLines([])
     setExportStepState('preview-generating')
     try {
+      await requireSavedText()
       const response: PreviewExportResponse = await window.pecie.invokeSafe('export:preview', {
         projectPath: currentProject.projectPath,
         scope,
@@ -309,7 +341,7 @@ export function ExportDialog({
       setExportStepState('preview-ready')
     } catch (error: unknown) {
       setPreviewResponse(null)
-      setLogLines([error instanceof Error ? error.message : 'Preview failed'])
+      setLogLines([describeError(locale, error, 'previewFailed')])
       setExportStepState('preview-error')
     } finally {
       setBusy(false)
@@ -370,7 +402,7 @@ export function ExportDialog({
                 const support = getProfileSupportDecision(profile, runtimeCapabilities)
                 return (
                   <option key={profile.id} value={profile.id}>
-                    {profile.label}
+                    {exportProfileLabel(locale, profile)}
                     {support ? ` · ${t(locale, `exportRuntimeAvailability_${support.availability}`)}` : ''}
                   </option>
                 )
@@ -490,22 +522,27 @@ export function ExportDialog({
               </Button>
             </>
           ) : (
-            <Button
-              disabled={exportActionDisabled}
-              data-tutorial-id="export-start"
-              onClick={() => void startExportFlow()}
-              size="sm"
-              type="button"
-            >
-              {busy ? (
-                <>
-                  <Progress decorative />
-                  {t(locale, 'startExport')}
-                </>
-              ) : (
-                t(locale, 'startExport')
-              )}
-            </Button>
+            <>
+              <Button onClick={onClose} size="sm" type="button" variant="ghost">
+                {t(locale, 'close')}
+              </Button>
+              <Button
+                disabled={exportActionDisabled}
+                data-tutorial-id="export-start"
+                onClick={() => void startExportFlow()}
+                size="sm"
+                type="button"
+              >
+                {busy ? (
+                  <>
+                    <Progress decorative />
+                    {t(locale, 'startExport')}
+                  </>
+                ) : (
+                  t(locale, 'startExport')
+                )}
+              </Button>
+            </>
           )}
         </div>
         <Banner>

@@ -5,6 +5,7 @@ import { SchemaValidationError } from './assertions'
 import {
   validateBinderDocument,
   validateChartBlock,
+  validateExportProfile,
   validateManifest,
   validatePluginManifest,
   validatePrivacyInventory,
@@ -21,6 +22,24 @@ describe('schema validators', () => {
 
   it('rejects invalid manifest fixture', () => {
     expect(() => validateManifest(invalidManifestFixture)).toThrow(SchemaValidationError)
+  })
+
+  it('accepts page layouts only where they can be applied', () => {
+    const profile = {
+      id: 'pages',
+      schemaVersion: 1,
+      label: 'Pages',
+      format: 'pdf',
+      engine: 'weasyprint',
+      include: {},
+      pageLayout: 'pack.json',
+      output: { filenameFrom: 'project.title', directory: 'exports/out' }
+    }
+    expect(validateExportProfile(profile)).toEqual(profile)
+    // A template would take the place of the layout without a word.
+    for (const change of [{ template: 'page.html' }, { engine: 'xelatex' }, { format: 'docx', engine: undefined }]) {
+      expect(() => validateExportProfile({ ...profile, ...change })).toThrow(/pageLayout/)
+    }
   })
 
   it('accepts privacy inventory DTOs', () => {

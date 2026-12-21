@@ -6,6 +6,7 @@ import { t } from '../i18n'
 import { AuthorFields, WorkspaceFields } from './SetupWizard'
 import { ExpertModeSection } from './settings/ExpertModeSection'
 import { PluginsSection } from './settings/PluginsSection'
+import { TemplatePacksSection } from './settings/TemplatePacksSection'
 import { PreviewSection } from './settings/PreviewSection'
 import { PrivacySection } from './settings/PrivacySection'
 import { RuntimeSection } from './settings/RuntimeSection'
@@ -25,6 +26,7 @@ export function SettingsDialog({
   settings,
   appDataDirectory,
   currentProjectPath,
+  currentProjectKind,
   onPreviewChange,
   onClose,
   onPrepareUninstall,
@@ -45,6 +47,7 @@ export function SettingsDialog({
         label: t(locale, 'exportRuntimeSettingsTitle'),
         icon: 'box-arrow-up'
       },
+      { id: 'settings-section-template-packs', label: t(locale, 'templatePacksTitle'), icon: 'collection' },
       { id: 'settings-section-plugins', label: t(locale, 'pluginManagerTitle'), icon: 'puzzle' },
       { id: 'settings-section-support', label: t(locale, 'sendBugReport'), icon: 'bug' },
       {
@@ -122,6 +125,13 @@ export function SettingsDialog({
           />
           <RuntimeSection
             id="settings-section-runtime"
+            locale={locale}
+            showTechnicalDetails={showTechnicalDetails}
+          />
+          <TemplatePacksSection
+            currentProjectKind={currentProjectKind}
+            currentProjectPath={currentProjectPath}
+            id="settings-section-template-packs"
             locale={locale}
             showTechnicalDetails={showTechnicalDetails}
           />

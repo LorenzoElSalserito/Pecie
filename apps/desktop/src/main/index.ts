@@ -12,18 +12,31 @@ import {
   HistoryService,
   PreviewService,
   PrivacyService,
+  OrganizationPolicyReader,
+  organizationPolicyFile,
+  PluginPackService,
   PluginService,
   ProjectFileSystem,
   ProjectService,
   ResearchService,
   ShareService,
+  PublisherKeyStore,
+  TemplatePackService,
   ExportRuntimeResolver,
+  registerPluginPackHandlers,
   registerProjectHandlers,
   registerSettingsHandlers,
-  registerShellHandlers
+  registerShellHandlers,
+  registerTemplatePackHandlers,
+  mainProcessText,
+  type MainProcessText
 } from '@pecie/infrastructure'
+import type { DocumentChangedEvent } from '@pecie/schemas'
+import desktopPackage from '../../package.json'
 import appIconPath from '../renderer/src/asset/Icon.png'
 import splashLogoSvg from '../renderer/src/asset/Icon.svg?raw'
+import { saveTextBeforeClose } from './close-guard'
+import { readPackPreviewRequest, runPackPreview } from './pack-preview'
 
 const shouldDisableElectronSandbox = process.env.ELECTRON_DISABLE_SANDBOX === '1'
 
@@ -52,7 +65,7 @@ function getSplashLogoMarkup(): string {
   return '<div class="mark mark--fallback" aria-hidden="true">P</div>'
 }
 
-function createSplashWindow(): BrowserWindow {
+function createSplashWindow(text: MainProcessText, lang: string): BrowserWindow {
   const iconPath = getAppIconPath()
   const splashWindow = new BrowserWindow({
     width: 420,
@@ -71,7 +84,7 @@ function createSplashWindow(): BrowserWindow {
   splashWindow.loadURL(
     `data:text/html;charset=UTF-8,${encodeURIComponent(`
       <!doctype html>
-      <html lang="en">
+      <html lang="${lang}">
         <head>
           <meta charset="UTF-8" />
           <title>Pecie</title>
@@ -128,10 +141,10 @@ function createSplashWindow(): BrowserWindow {
           </style>
         </head>
         <body>
-          <main class="splash" aria-label="Pecie loading splash">
+          <main class="splash" aria-label="${text.splashLabel}">
             ${getSplashLogoMarkup()}
             <div class="label">Pecie</div>
-            <div class="hint">Loading workspace…</div>
+            <div class="hint">${text.splashHint}</div>
           </main>
         </body>
       </html>
@@ -159,9 +172,19 @@ function createWindow(splashWindow: BrowserWindow | null): void {
     }
   })
 
+  saveTextBeforeClose(mainWindow)
+
   mainWindow.on('ready-to-show', () => {
     splashWindow?.close()
     mainWindow.show()
+  })
+
+  // The app window never leaves the app: a link inside a viewed document must not replace it.
+  // External links reach the system browser through the window-open handler below.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url !== mainWindow.webContents.getURL()) {
+      event.preventDefault()
+    }
   })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -217,7 +240,21 @@ async function configureAppStorage(): Promise<string> {
   return appDataDirectory
 }
 
-app.whenReady().then(async () => {
+function createExportService(projectFileSystem: ProjectFileSystem): ExportService {
+  const exportRuntimeResolver = new ExportRuntimeResolver({
+    resourceRoots: uniquePaths([
+      join(app.getAppPath(), 'resources'),
+      join(__dirname, '../../resources'),
+      process.resourcesPath
+    ])
+  })
+  return new ExportService(projectFileSystem, undefined, exportRuntimeResolver, [
+    join(process.resourcesPath, 'fonts'),
+    join(__dirname, '../../src/renderer/src/asset/fonts')
+  ])
+}
+
+async function startApp(): Promise<void> {
   app.setAppUserModelId('com.pecie.desktop')
   const appDataDirectory = await configureAppStorage()
 
@@ -227,18 +264,50 @@ app.whenReady().then(async () => {
   const citationService = new CitationService(projectFileSystem)
   const researchService = new ResearchService(projectFileSystem)
   const shareService = new ShareService(projectFileSystem)
-  const exportRuntimeResolver = new ExportRuntimeResolver({
-    resourceRoots: uniquePaths([
-      join(app.getAppPath(), 'resources'),
-      join(__dirname, '../../resources'),
-      process.resourcesPath
-    ])
-  })
   const historyService = new HistoryService(projectFileSystem, new GitAdapter(), logger)
   const projectService = new ProjectService(projectFileSystem, undefined, logger, historyService)
   const privacyService = new PrivacyService(appDataDirectory, projectFileSystem, projectService, logger)
-  const pluginService = new PluginService(appDataDirectory)
+  // Packs are matched against the version in package.json: app.getVersion() is not it when Electron runs the sources.
+  // Only an app run from its sources, as the tests do, reads its rules from somewhere else.
+  const testPolicyFile = app.isPackaged ? undefined : process.env.PECIE_POLICY_FILE
+  const policy = new OrganizationPolicyReader(
+    testPolicyFile ?? organizationPolicyFile(process.platform, process.env),
+    !testPolicyFile && process.platform !== 'win32'
+  )
+  const publisherKeys = new PublisherKeyStore(appDataDirectory, policy)
+  const pluginPackService = new PluginPackService(appDataDirectory, desktopPackage.version, publisherKeys)
+  const pluginService = new PluginService(appDataDirectory, {
+    projectApi: {
+      // Plugin writes go through the same save path as the editor, inside the project of the running hook.
+      writeDocument: async ({ documentId, markdown }, { projectPath }) => {
+        if (!projectPath) {
+          throw new Error('This plugin hook has no project to write to.')
+        }
+        const { document } = await projectService.loadDocument({ projectPath, documentId })
+        await projectService.saveDocument({
+          projectPath,
+          documentId,
+          title: document.title,
+          body: markdown,
+          authorProfile: await appSettingsService.getAuthorProfile(),
+          saveMode: 'autosave'
+        })
+        const change: DocumentChangedEvent = { projectPath, documentId }
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send('document:changed', change)
+        }
+      }
+    }
+  }, pluginPackService)
   registerSettingsHandlers(appSettingsService, privacyService, logger)
+  registerPluginPackHandlers(pluginPackService, pluginService, appSettingsService, logger)
+  const templatePackService = new TemplatePackService(appDataDirectory, desktopPackage.version, publisherKeys)
+  registerTemplatePackHandlers(
+    templatePackService,
+    publisherKeys,
+    appSettingsService,
+    logger
+  )
   registerProjectHandlers(
     projectService,
     citationService,
@@ -247,10 +316,11 @@ app.whenReady().then(async () => {
     historyService,
     appSettingsService,
     pluginService,
+    templatePackService,
     logger
   )
   registerShellHandlers(
-    new ExportService(projectFileSystem, undefined, exportRuntimeResolver),
+    createExportService(projectFileSystem),
     new PreviewService(projectFileSystem),
     appSettingsService,
     pluginService,
@@ -258,7 +328,8 @@ app.whenReady().then(async () => {
     appDataDirectory
   )
 
-  const splashWindow = createSplashWindow()
+  const locale = await appSettingsService.getLocale()
+  const splashWindow = createSplashWindow(mainProcessText(locale), locale.slice(0, 2))
   createWindow(splashWindow)
 
   app.on('activate', () => {
@@ -266,7 +337,14 @@ app.whenReady().then(async () => {
       createWindow(null)
     }
   })
-})
+}
+
+const packPreview = readPackPreviewRequest(process.argv)
+if (packPreview) {
+  void runPackPreview(packPreview, createExportService(new ProjectFileSystem()), desktopPackage.version)
+} else {
+  void app.whenReady().then(startApp)
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

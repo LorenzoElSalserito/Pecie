@@ -8,7 +8,7 @@ import type {
   RunMaintenanceRequest,
   RunMaintenanceResponse
 } from '@pecie/schemas'
-import { privacyMaintenanceActions } from '@pecie/schemas'
+import { privacyMaintenanceActions, UserFacingError } from '@pecie/schemas'
 
 import { ProjectFileSystem } from '../fs/project-file-system'
 import { AppLoggerService } from '../logging/app-logger-service'
@@ -66,7 +66,7 @@ export class PrivacyService {
   public async runMaintenance(input: RunMaintenanceRequest): Promise<RunMaintenanceResponse> {
     const actionDefinition = privacyMaintenanceActions[input.action]
     if (actionDefinition.requiresProject && !input.projectPath) {
-      throw new Error('Questa azione richiede un progetto aperto.')
+      throw new UserFacingError('privacy-needs-project')
     }
 
     const targets = await this.resolveMaintenanceTargets(input)
@@ -344,7 +344,7 @@ export class PrivacyService {
 
   private async runRebuildIndex(projectPath: string): Promise<void> {
     if (!this.projectService) {
-      throw new Error('Project service non disponibile per la reindicizzazione.')
+      throw new Error('Project service unavailable for reindexing.')
     }
 
     await this.projectService.rebuildDerivedIndexForMaintenance(projectPath)

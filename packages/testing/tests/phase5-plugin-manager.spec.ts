@@ -119,7 +119,7 @@ async function launchDesktop(): Promise<{
   })
 
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: {
       ...process.env,
       ELECTRON_DISABLE_SANDBOX: '1',
@@ -142,7 +142,7 @@ test.describe('FASE 5 Plugin Manager', () => {
       await settingsDialog.getByRole('checkbox', { name: 'Enable expert mode' }).check()
 
       await expect(settingsDialog.getByRole('heading', { name: 'Plugins' })).toBeVisible()
-      await expect(settingsDialog.getByText('Loading plugins...')).toBeHidden()
+      await expect(settingsDialog.getByText('Loading plugins…')).toBeHidden()
       await expect(settingsDialog.getByText('Installed plugins')).toBeVisible()
       await expect(settingsDialog.getByText('Enabled plugins')).toBeVisible()
       await expect(settingsDialog.locator('dt').filter({ hasText: 'Diagnostics' }).first()).toBeVisible()

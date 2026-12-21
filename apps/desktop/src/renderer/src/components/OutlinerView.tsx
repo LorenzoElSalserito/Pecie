@@ -4,6 +4,7 @@ import { Icon, outlinerColumns, type OutlinerColumnKey } from '@pecie/ui'
 
 import { t } from '../i18n'
 import type { OutlinerViewProps, WorkspaceDocumentSummary } from './types'
+import { documentStatusLabel } from './utils'
 
 type SortDirection = 'asc' | 'desc'
 type SortState = {
@@ -47,14 +48,9 @@ function renderOutlinerCell(
 ): React.ReactNode {
   switch (column) {
     case 'title':
-      return (
-        <>
-          <strong>{document.title}</strong>
-          <span>{document.path}</span>
-        </>
-      )
+      return null
     case 'status':
-      return document.status
+      return documentStatusLabel(locale, document.status)
     case 'wordCount':
       return document.wordCount.toLocaleString(locale)
     case 'tags':
@@ -66,7 +62,7 @@ function renderOutlinerCell(
   }
 }
 
-export function OutlinerView({ locale, documents, selectedNodeId, onSelectNode }: OutlinerViewProps): React.JSX.Element {
+export function OutlinerView({ locale, documents, selectedNodeId, onSelectNode, onOpenNode }: OutlinerViewProps): React.JSX.Element {
   const [sortState, setSortState] = useState<SortState>({ column: 'title', direction: 'asc' })
   const sortedDocuments = useMemo(() => {
     const directionMultiplier = sortState.direction === 'asc' ? 1 : -1
@@ -124,12 +120,30 @@ export function OutlinerView({ locale, documents, selectedNodeId, onSelectNode }
                 className={document.nodeId === selectedNodeId ? 'outliner-table__row--selected' : ''}
                 key={document.documentId}
                 onClick={() => onSelectNode(document.nodeId)}
+                onDoubleClick={() => onOpenNode(document.nodeId)}
               >
                 {outlinerColumnKeys.map((columnKey) => {
                   const column = outlinerColumns[columnKey]
                   return (
                     <td className={`outliner-table__cell--${column.align}`} key={columnKey}>
-                      {renderOutlinerCell(locale, document, columnKey)}
+                      {columnKey === 'title' ? (
+                        // The title is the keyboard way in: Enter selects, Enter again opens the page.
+                        <button
+                          aria-current={document.nodeId === selectedNodeId ? 'true' : undefined}
+                          className="outliner-table__title"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            if (document.nodeId === selectedNodeId) onOpenNode(document.nodeId)
+                            else onSelectNode(document.nodeId)
+                          }}
+                          type="button"
+                        >
+                          <strong>{document.title}</strong>
+                          <span>{document.path}</span>
+                        </button>
+                      ) : (
+                        renderOutlinerCell(locale, document, columnKey)
+                      )}
                     </td>
                   )
                 })}

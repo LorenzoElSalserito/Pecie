@@ -185,6 +185,36 @@ Pecie includes advanced controls for users who want deeper visibility into the l
 
 Plugin support is local-first: Pecie does not install remote plugins automatically, and plugins do not receive unrestricted filesystem access.
 
+### Rules for Organizations
+
+Whoever manages a computer can decide which template packs and plugins Pecie uses on it. The rules are a JSON file in a folder that only administrators can write to:
+
+- Linux: `/etc/pecie/policy.json`
+- macOS: `/Library/Application Support/Pecie/policy.json`
+- Windows: `%ProgramFiles%\Pecie\policy.json`
+
+```json
+{
+  "format": "pecie-policy",
+  "formatVersion": 1,
+  "organization": "Example University",
+  "templatePacks": "verified",
+  "plugins": "none",
+  "allowOtherPublishers": false,
+  "publisherKeys": []
+}
+```
+
+- `organization`: the name shown in Settings. It is the only required rule.
+- `templatePacks`: `any` (default), or `verified` for packs signed by a trusted publisher only.
+- `plugins`: `any` (default), `verified`, or `none`. A plugin that is not allowed never runs, even if it was installed before.
+- `allowOtherPublishers`: `false` keeps people from trusting publishers of their own. The default is `true`.
+- `publisherKeys`: the content of the key files of the publishers everyone trusts, one after the other.
+
+On Linux and macOS the file must belong to root, and nobody else may be able to write to it. Pecie reads it every time it needs it. If the file is there but cannot be used, for example because of a typing mistake, only verified packs and no plugins are allowed until it is fixed, and Settings says so.
+
+The rules are followed by the app: they do not stop someone from running another copy of Pecie. Export profiles and text styles already added to a project stay in it.
+
 ## Accessibility and Languages
 
 Pecie is designed for sustained writing sessions.

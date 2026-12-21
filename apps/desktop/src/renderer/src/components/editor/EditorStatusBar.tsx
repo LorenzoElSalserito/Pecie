@@ -7,9 +7,6 @@ import type { EditorPreferences } from './types'
 
 export type EditorStatusBarProps = {
   locale: SupportedLocale
-  saveState: string
-  statusMessage: string
-  wordCount: number
   currentWordGoal: number | undefined
   isWordGoalEditorOpen: boolean
   onToggleWordGoalEditor: () => void
@@ -23,12 +20,9 @@ export type EditorStatusBarProps = {
   onToggleMarkdownTools: () => void
 }
 
-/** Row 1 of the editor sheet: live status on the left, writing toggles and view switcher on the right. */
+/** Row 1 of the editor sheet: the writing tools. Live status lives in the footer under the text. */
 export function EditorStatusBar({
   locale,
-  saveState,
-  statusMessage,
-  wordCount,
   currentWordGoal,
   isWordGoalEditorOpen,
   onToggleWordGoalEditor,
@@ -43,21 +37,7 @@ export function EditorStatusBar({
 }: EditorStatusBarProps): React.JSX.Element {
   const wordGoalLabel = currentWordGoal ? t(locale, 'editWordGoal') : t(locale, 'setWordGoal')
   return (
-    <div className="editor-statusbar">
-      <div className="editor-statusbar__left" role="status" aria-live="polite">
-        <span className={`save-indicator save-indicator--${saveState}`} aria-hidden="true"></span>
-        <span>{statusMessage}</span>
-        <span className="editor-statusbar__divider" aria-hidden="true"></span>
-        <span className="editor-statusbar__metric">
-          {wordCount} {t(locale, 'wordCount').toLowerCase()}
-        </span>
-        {currentWordGoal ? (
-          <>
-            <span className="editor-statusbar__divider" aria-hidden="true"></span>
-            <span className="editor-statusbar__goal-copy">{t(locale, 'wordGoalProgress', { current: String(wordCount), goal: String(currentWordGoal) })}</span>
-          </>
-        ) : null}
-      </div>
+    <div aria-label={t(locale, 'editorTools')} className="editor-statusbar" role="toolbar">
       <div className="editor-statusbar__right">
         <button
           aria-label={wordGoalLabel}

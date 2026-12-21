@@ -54,7 +54,7 @@ async function launchDesktop(): Promise<{
   const homeDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-e2e-page-markers-'))
   const workspaceDirectory = await seedSettings(homeDirectory)
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: {
       ...process.env,
       ELECTRON_DISABLE_SANDBOX: '1',

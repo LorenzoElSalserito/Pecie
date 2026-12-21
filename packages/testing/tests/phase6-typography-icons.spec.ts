@@ -68,7 +68,7 @@ async function launchDesktop(options: LaunchOptions = {}): Promise<{
   const homeDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-e2e-typography-'))
   const seeded = await seedSettings(homeDirectory, options)
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', HOME: homeDirectory }
   })
   const page = await waitForMainWindow(electronApp)
@@ -290,7 +290,8 @@ test.describe('FASE 6 bundled typography and icons', () => {
       await expect.poll(async () => classic.page.evaluate(() => document.documentElement.dataset.font)).toBe('source-serif-4')
       const snapshot = await fontSnapshot(classic.page)
       expect(snapshot.body).toContain('Source Serif 4')
-      expect(snapshot.ui).toContain('IBM Plex Sans')
+      // The chosen font is global: the interface uses it too.
+      expect(snapshot.ui).toContain('Source Serif 4')
     } finally {
       await classic.electronApp.close()
       await rm(classic.homeDirectory, { recursive: true, force: true })
@@ -309,7 +310,7 @@ test.describe('FASE 6 bundled typography and icons', () => {
       await expect(settingsDialog.getByTestId('font-picker-current')).toHaveText('Source Serif 4')
 
       await settingsDialog.getByRole('button', { name: 'Change font' }).click()
-      const radios = settingsDialog.getByRole('radiogroup', { name: 'Writing font' }).getByRole('radio')
+      const radios = settingsDialog.getByRole('radiogroup', { name: 'App font' }).getByRole('radio')
       await expect.poll(async () => radios.count()).toBeGreaterThanOrEqual(50)
 
       await settingsDialog.getByRole('button', { name: 'Monospace' }).click()
@@ -332,11 +333,12 @@ test.describe('FASE 6 bundled typography and icons', () => {
       await expect.poll(async () =>
         page.evaluate(() => [...document.fonts].some((face) => face.family.replace(/['"]/g, '') === 'Crimson Pro' && face.status === 'loaded'))
       ).toBe(true)
-      // Interface chrome keeps the bundled UI face for non-accessibility fonts.
+      // One font for the whole app: the interface and its headings follow the choice.
       const uiFamily = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--pecie-font-ui'))
-      expect(uiFamily).toContain('IBM Plex Sans')
+      expect(uiFamily).toContain('Crimson Pro')
+      await expect.poll(async () => page.evaluate(() => getComputedStyle(document.querySelector('.workspace-header, header') ?? document.body).fontFamily)).toContain('Crimson Pro')
 
-      await settingsDialog.getByRole('radio', { name: 'Atkinson Hyperlegible' }).check()
+      await settingsDialog.getByRole('radio', { name: 'Atkinson Hyperlegible', exact: true }).check()
       await expect.poll(async () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--pecie-font-ui'))).toContain('Atkinson Hyperlegible')
       await settingsDialog.getByRole('radio', { name: 'Crimson Pro' }).check()
 
@@ -392,12 +394,12 @@ test.describe('FASE 6 bundled typography and icons', () => {
     const { electronApp, page, homeDirectory } = await launchDesktop({ firstRun: true })
 
     try {
-      await expect(page.getByTestId('font-picker-current')).toHaveText('Source Serif 4')
+      await expect(page.getByTestId('font-picker-current')).toHaveText('IBM Plex Sans')
       await page.getByRole('button', { name: 'Change font' }).click()
       await page.getByRole('radio', { name: 'Lora' }).check()
       await expect(page.getByTestId('font-picker-current')).toHaveText('Lora')
       await expect.poll(async () => page.evaluate(() => document.documentElement.dataset.font)).toBe('lora')
-      await expect(page.locator('.setup-overview__card').filter({ hasText: 'Writing font' })).toContainText('Lora')
+      await expect(page.locator('.setup-overview__card').filter({ hasText: 'App font' })).toContainText('Lora')
     } finally {
       await electronApp.close()
       await rm(homeDirectory, { recursive: true, force: true })

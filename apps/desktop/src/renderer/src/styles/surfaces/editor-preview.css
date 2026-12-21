@@ -1,29 +1,15 @@
-.prose-block {
-  display: grid;
-  gap: 0.9rem;
-  max-width: 65ch;
-}
-
-.prose-block p {
-  margin: 0;
-}
-
 .markdown-render {
   min-height: 100%;
   height: 100%;
   max-width: 42.5rem;
   margin-inline: auto;
-  padding: 2rem 2.2rem;
+  padding: var(--pecie-space-xxl) var(--pecie-space-xxl);
   overflow: auto;
   border: 1px solid var(--pecie-color-border);
   border-radius: var(--pecie-radius-lg);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 18%, transparent), transparent 48%),
-    linear-gradient(180deg, color-mix(in srgb, var(--pecie-color-surfaceStrong) 10%, transparent), transparent),
-    var(--pecie-color-background);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 24%, transparent);
+  background: var(--pecie-color-background);
   color: var(--pecie-color-text);
-  font-family: var(--pecie-font-serif, Georgia, 'Times New Roman', serif);
+  font-family: var(--pecie-font-body);
   font-size: 1.0625rem;
   line-height: 1.75;
 }
@@ -37,7 +23,7 @@
 }
 
 .markdown-render .visual-block {
-  margin: 1.25rem 0;
+  margin: var(--pecie-space-lg) 0;
   overflow-x: auto;
 }
 
@@ -46,12 +32,12 @@
   max-width: 100%;
   height: auto;
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--pecie-radius-md);
   background: var(--pecie-palette-white);
 }
 
 .markdown-render .visual-block figcaption {
-  margin-top: 0.4rem;
+  margin-top: var(--pecie-space-sm);
   color: var(--text-muted);
   font-size: 0.85rem;
 }
@@ -59,7 +45,7 @@
 .markdown-render p,
 .markdown-render ul,
 .markdown-render ol {
-  margin-block: 0 1.15rem;
+  margin-block: 0 var(--pecie-space-lg);
 }
 
 .markdown-render h1,
@@ -88,19 +74,19 @@
 .markdown-render table {
   width: 100%;
   border-collapse: collapse;
-  margin-block: 1.4rem;
+  margin-block: var(--pecie-space-xl);
 }
 
 .markdown-render th,
 .markdown-render td {
-  padding: 0.55rem 0.65rem;
+  padding: var(--pecie-space-sm) var(--pecie-space-md);
   border: 1px solid var(--pecie-color-borderSubtle);
   text-align: left;
 }
 
 .markdown-render blockquote {
-  margin: 1.2rem 0;
-  padding-left: 1rem;
+  margin: var(--pecie-space-lg) 0;
+  padding-left: var(--pecie-space-lg);
   border-left: 3px solid var(--pecie-color-accent);
   color: var(--pecie-color-textMuted);
   font-style: italic;
@@ -118,3 +104,27 @@
   letter-spacing: -0.015em;
 }
 
+
+/* Links between pages: underlined in the accent colour; a link to a page that does not exist yet is dotted and muted. */
+.markdown-render .wiki-link {
+  color: var(--pecie-color-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  border-radius: var(--pecie-radius-xs);
+}
+
+.markdown-render a.wiki-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+.markdown-render a.wiki-link:focus-visible {
+  outline: 3px solid var(--pecie-color-focus);
+  outline-offset: 2px;
+}
+
+.markdown-render .wiki-link--missing {
+  color: var(--pecie-color-textMuted);
+  text-decoration-style: dotted;
+  cursor: help;
+}

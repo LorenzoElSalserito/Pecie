@@ -1,12 +1,19 @@
 /// <reference types="vite/client" />
 
-import type { IpcContractMap } from '@pecie/schemas'
+import type { DocumentChangedEvent, IpcContractMap } from '@pecie/schemas'
 
 type PecieApi = {
   invokeSafe: <TChannel extends keyof IpcContractMap>(
     channel: TChannel,
     payload: IpcContractMap[TChannel]['request']
   ) => Promise<IpcContractMap[TChannel]['response']>
+  /** Calls `listener` when something other than the editor saved a document. Returns the unsubscribe function. */
+  onDocumentChanged: (listener: (change: DocumentChangedEvent) => void) => () => void
+  /**
+   * Calls `listener` when the window is about to close, which waits for the answer: false keeps the window open.
+   * Returns the unsubscribe function.
+   */
+  onWindowClosing: (listener: () => Promise<boolean>) => () => void
 }
 
 declare global {

@@ -38,7 +38,7 @@
 }
 
 .binder-actions .pecie-btn .bi + span {
-  margin-inline-start: 0.1rem;
+  margin-inline-start: var(--pecie-space-xxs);
 }
 
 .font-picker__search .bi {

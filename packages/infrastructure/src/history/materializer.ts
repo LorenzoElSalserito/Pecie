@@ -73,11 +73,11 @@ export function materializeTimeline(input: HistoryMaterializerInput): TimelineMa
     const meta = input.editorialMeta.timelineByCommitHash.get(commit.hash)
     const milestoneMeta = input.editorialMeta.milestonesByCommitHash.get(commit.hash)
     const timelineEventId = meta?.timelineEventId ?? milestoneMeta?.timelineEventId ?? buildTimelineEventId(commit.hash)
-    const label = meta?.label?.trim() || milestoneMeta?.label?.trim() || parsed.label || 'Versione senza etichetta'
+    const label = meta?.label?.trim() || milestoneMeta?.label?.trim() || parsed.label || ''
     const integrity = normalizeIntegrity(parsed.kind, Boolean(meta || milestoneMeta))
 
     if (integrity === 'missing-metadata') {
-      warnings.push(`Milestone senza metadata editoriali per commit ${commit.hash.slice(0, 7)}`)
+      warnings.push(`Milestone without editorial metadata for commit ${commit.hash.slice(0, 7)}`)
     }
 
     const event: TimelineEventRecord = {
@@ -89,7 +89,7 @@ export function materializeTimeline(input: HistoryMaterializerInput): TimelineMa
       createdAt: commit.createdAt,
       author: {
         pecieAuthorId: 'local-author',
-        pecieDisplayName: commit.authorName || 'Autore locale',
+        pecieDisplayName: commit.authorName || '',
         gitName: commit.authorName || 'Pecie',
         gitEmail: commit.authorEmail || 'local@pecie.app'
       },

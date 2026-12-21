@@ -1,25 +1,30 @@
 .font-picker {
   display: grid;
-  gap: 0.7rem;
+  gap: var(--pecie-space-md);
 }
 
 .font-picker__current {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.9rem;
+  gap: var(--pecie-space-lg);
   align-items: start;
-  padding: 0.95rem 1.05rem;
+  padding: var(--pecie-space-lg) var(--pecie-space-lg);
   border: 1px solid color-mix(in srgb, var(--pecie-color-accent) 22%, var(--pecie-color-borderSubtle));
   border-radius: var(--pecie-radius-lg);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 20%, transparent), transparent 52%),
-    color-mix(in srgb, var(--pecie-color-accent) 5%, var(--pecie-color-surface));
+  background: color-mix(in srgb, var(--pecie-color-accent) 5%, var(--pecie-color-surface));
 }
 
 .font-picker__current-copy {
   display: grid;
-  gap: 0.28rem;
+  gap: var(--pecie-space-xs);
   min-width: 0;
+}
+
+.font-picker__label {
+  color: var(--pecie-color-textMuted);
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-small-size);
+  font-weight: 600;
 }
 
 .font-picker__current-name {
@@ -40,9 +45,18 @@
 }
 
 .font-picker__sample {
-  margin: 0.2rem 0 0;
+  margin: var(--pecie-space-xs) 0 0;
   font-size: 1.05rem;
   line-height: 1.5;
+  color: var(--pecie-color-textMuted);
+}
+
+.font-picker__hint {
+  margin: var(--pecie-space-xs) 0 0;
+  max-width: 60ch;
+  font-family: var(--pecie-font-ui);
+  font-size: var(--pecie-small-size);
+  line-height: 1.45;
   color: var(--pecie-color-textMuted);
 }
 
@@ -52,8 +66,8 @@
 
 .font-picker__browser {
   display: grid;
-  gap: 0.7rem;
-  padding: 0.85rem;
+  gap: var(--pecie-space-md);
+  padding: var(--pecie-space-md);
   border: 1px solid var(--pecie-color-borderSubtle);
   border-radius: var(--pecie-radius-lg);
   background: color-mix(in srgb, var(--pecie-color-surfaceStrong) 22%, transparent);
@@ -61,7 +75,7 @@
 
 .font-picker__toolbar {
   display: grid;
-  gap: 0.6rem;
+  gap: var(--pecie-space-sm);
 }
 
 .font-picker__search {
@@ -72,7 +86,7 @@
 .font-picker__search input {
   width: 100%;
   min-height: 2.55rem;
-  padding: 0.45rem 0.75rem 0.45rem 2.3rem;
+  padding: var(--pecie-space-sm) var(--pecie-space-md) var(--pecie-space-sm) var(--pecie-space-xxl);
   border: 1px solid var(--pecie-color-border);
   border-radius: var(--pecie-radius-md);
   background: var(--pecie-color-surface);
@@ -83,7 +97,7 @@
 .font-picker__categories {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: var(--pecie-space-sm);
 }
 
 .font-picker__categories .toggle-chip[aria-pressed='true'] {
@@ -103,18 +117,18 @@
 .font-picker__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
-  gap: 0.55rem;
+  gap: var(--pecie-space-sm);
   max-height: 24rem;
   overflow-y: auto;
-  padding: 0.15rem;
+  padding: var(--pecie-space-xxs);
   overscroll-behavior: contain;
 }
 
 .font-picker__option {
   position: relative;
   display: grid;
-  gap: 0.2rem;
-  padding: 0.75rem 0.85rem 0.7rem;
+  gap: var(--pecie-space-xs);
+  padding: var(--pecie-space-md) var(--pecie-space-md) var(--pecie-space-md);
   border: 1px solid var(--pecie-color-borderSubtle);
   border-radius: var(--pecie-radius-md);
   background: var(--pecie-color-surface);
@@ -161,7 +175,7 @@
   font-weight: 700;
   line-height: 1.2;
   color: var(--pecie-color-text);
-  padding-right: 1.4rem;
+  padding-right: var(--pecie-space-xl);
 }
 
 .font-picker__option-glyphs {
@@ -182,9 +196,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .font-picker__option:hover {
-    transform: translateY(-1px);
-  }
 }
 
 @media (max-width: 720px) {

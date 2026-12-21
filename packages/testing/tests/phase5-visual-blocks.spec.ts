@@ -4,6 +4,8 @@ import path from 'node:path'
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { ProjectService } from '../../../packages/infrastructure/src/project/project-service'
+import { embeddedPdfFonts } from './support/pdf-fonts'
+import { readPdfPages } from './support/pdf-text'
 
 const appEntryPath = path.resolve(__dirname, '../../../apps/desktop/out/main/index.js')
 const visualBlocksMarkdown = [
@@ -177,7 +179,7 @@ async function launchDesktop(documentBody?: string): Promise<{
   const seeded = await seedSettings(homeDirectory, documentBody)
 
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: {
       ...process.env,
       ELECTRON_DISABLE_SANDBOX: '1',
@@ -194,47 +196,6 @@ async function openExportDialog(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Export content' })
   await expect(dialog).toBeVisible()
   return dialog
-}
-
-async function readPdfText(pdfPath: string): Promise<string> {
-  const pdfjs = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as {
-    getDocument: (input: {
-      data: Uint8Array
-      disableFontFace?: boolean
-      useSystemFonts?: boolean
-      useWorker?: boolean
-    }) => {
-      promise: Promise<{
-        numPages: number
-        destroy: () => Promise<void>
-        getPage: (pageNumber: number) => Promise<{
-          getTextContent: () => Promise<{ items: Array<{ str?: string }> }>
-        }>
-      }>
-    }
-  }
-  const bytes = await readFile(pdfPath)
-  const loadingTask = pdfjs.getDocument({
-    data: new Uint8Array(bytes),
-    disableFontFace: true,
-    useSystemFonts: true,
-    useWorker: false
-  })
-  const pdf = await loadingTask.promise
-  const pages: string[] = []
-
-  try {
-    expect(pdf.numPages).toBeGreaterThanOrEqual(1)
-    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-      const page = await pdf.getPage(pageNumber)
-      const content = await page.getTextContent()
-      pages.push(content.items.map((item) => item.str ?? '').join(' '))
-    }
-  } finally {
-    await pdf.destroy()
-  }
-
-  return pages.join('\n')
 }
 
 test.describe('FASE 5 Visual Blocks', () => {
@@ -303,6 +264,10 @@ test.describe('FASE 5 Visual Blocks', () => {
       expect(pdfStat.size).toBeGreaterThan(12_000)
       const pdfHeader = (await readFile(outputPath)).subarray(0, 8).toString('utf8')
       expect(pdfHeader).toContain('%PDF')
+      // The print theme's typefaces come from Pecie itself, not from the system.
+      const embeddedFonts = embeddedPdfFonts(await readFile(outputPath))
+      expect(embeddedFonts).toContain('Source-Serif-4')
+      expect(embeddedFonts.some((name) => name.startsWith('Source-Serif-4-'))).toBe(true)
 
       const assetDirectory = path.join(projectPath, 'exports/visual-assets')
       const imageFiles = await readdir(assetDirectory)
@@ -311,11 +276,12 @@ test.describe('FASE 5 Visual Blocks', () => {
         expect(imageFiles.some((name) => name.endsWith(expectedSuffix))).toBe(true)
       }
 
-      const pdfText = await readPdfText(outputPath)
+      const pdfText = (await readPdfPages(outputPath)).join('\n')
       expect(pdfText).toContain('Phase 5 Visual Blocks')
-      expect(pdfText).toContain('Diagramma 1')
-      expect(pdfText).toContain('Mappa mentale 2')
-      expect(pdfText).toContain('Grafico 3')
+      // The project is in English, so are the captions of its diagrams.
+      expect(pdfText).toContain('Diagram 1')
+      expect(pdfText).toContain('Mind map 2')
+      expect(pdfText).toContain('Chart 3')
       expect(pdfText).not.toContain('```mermaid')
       expect(pdfText).not.toContain('```chart')
     } finally {

@@ -11,6 +11,7 @@ import { AppLoggerService } from '../logging/app-logger-service'
 import { GitAdapter } from '../history/git-adapter'
 import { HistoryService } from '../history/history-service'
 import { ProjectService } from './project-service'
+import { ResearchService } from '../research/research-service'
 
 const noopIndexAdapter = {
   initialize: () => undefined,
@@ -447,7 +448,7 @@ describe('ProjectService', () => {
     expect(projectSheet.document.frontmatter.type).toBe('project-sheet')
     expect(projectSheet.document.body).toContain('## Come usare questo progetto')
     expect(openingDocument.document.frontmatter.type).toBe('chapter')
-    expect(openingDocument.document.body).toContain('Inizia da qui oppure riorganizza liberamente il binder')
+    expect(openingDocument.document.body).toContain('Inizia da qui oppure riorganizza liberamente la struttura')
   })
 
   it('backfills missing export profiles for existing projects on open', async () => {
@@ -817,7 +818,7 @@ describe('ProjectService', () => {
     })
 
     expect(createdProject.project.documentKind).toBe('videoScript')
-    expect(createdProject.binder.nodes.find((node) => node.id === 'project-sheet')?.title).toBe('Scheda script video')
+    expect(createdProject.binder.nodes.find((node) => node.id === 'project-sheet')?.title).toBe('Scheda copione video')
 
     const projectSheet = await service.loadDocument({
       projectPath: createdProject.projectPath,
@@ -864,11 +865,11 @@ describe('ProjectService', () => {
     })
 
     expect(projectSheet.document.frontmatter.type).toBe('project-sheet')
-    expect(projectSheet.document.body).toContain('**Audience primaria:** [Utenti finali, operatori, team tecnico, onboarding]')
+    expect(projectSheet.document.body).toContain('**Pubblico principale:** [Utenti finali, operatori, team tecnico, nuovi arrivati]')
     expect(projectSheet.document.body).toContain('## Obiettivo del manuale')
     expect(procedures.document.frontmatter.type).toBe('manual-procedures')
-    expect(procedures.document.body).toContain('## Procedura passo-passo')
-    expect(procedures.document.body).toContain('## Errori comuni e recovery')
+    expect(procedures.document.body).toContain('## Procedura passo passo')
+    expect(procedures.document.body).toContain('## Errori comuni e ripristino')
   })
 
   it('creates screenplay projects with an editable title page and a ready scene scaffold', async () => {
@@ -1002,6 +1003,77 @@ describe('ProjectService', () => {
     })
 
     expect(deletedBinder.deletedNodeIds).toContain(folderResult.createdNode.id)
+  })
+
+  it('updates page details in the frontmatter, keeping each value on one safe line', async () => {
+    const baseDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-project-service-'))
+    cleanupPaths.push(baseDirectory)
+    const service = new ProjectService(undefined, noopIndexAdapter)
+    const created = await service.createProject({
+      directory: baseDirectory,
+      projectName: 'details',
+      title: 'Details',
+      language: 'en-US',
+      template: 'blank',
+      authorProfile: { name: 'Fixture Author', role: 'writer', preferredLanguage: 'en-US' }
+    })
+    const page = created.binder.nodes.find((node) => node.type === 'document' && node.path?.startsWith('docs/chapters/'))
+    const documentId = page?.documentId ?? ''
+    const before = await service.loadDocument({ projectPath: created.projectPath, documentId })
+
+    const response = await service.updateDocumentMetadata({
+      projectPath: created.projectPath,
+      documentId,
+      status: 'needs-review',
+      tags: ['harbour', 'night, sea', '[x]', 'harbour', '  '],
+      summary: 'First line\n--- second line',
+      includeInExport: false
+    })
+
+    expect(response.document.frontmatter.status).toBe('needs-review')
+    expect(response.document.frontmatter.tags).toEqual(['harbour', 'night sea', 'x'])
+    expect(response.document.frontmatter.summary).toBe('First line — second line')
+    expect(response.document.frontmatter.includeInExport).toBe(false)
+    expect(response.document.body).toBe(before.document.body)
+
+    // Only the given fields change.
+    const statusOnly = await service.updateDocumentMetadata({ projectPath: created.projectPath, documentId, status: 'final' })
+    expect(statusOnly.document.frontmatter.tags).toEqual(['harbour', 'night sea', 'x'])
+    expect(statusOnly.document.frontmatter.status).toBe('final')
+  })
+
+  it('removes the research links of a deleted page and keeps the others', async () => {
+    const baseDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-project-service-'))
+    cleanupPaths.push(baseDirectory)
+    const service = new ProjectService(undefined, noopIndexAdapter)
+    const research = new ResearchService()
+    const created = await service.createProject({
+      directory: baseDirectory,
+      projectName: 'links',
+      title: 'Links',
+      language: 'en-US',
+      template: 'blank',
+      authorProfile: { name: 'Fixture Author', role: 'writer', preferredLanguage: 'en-US' }
+    })
+    const page = await service.addBinderNode({ projectPath: created.projectPath, parentId: created.binder.rootId, nodeType: 'document', title: 'Doomed' })
+    const keeper = created.binder.nodes.find((node) => node.type === 'document' && node.documentId)
+    const note = await research.createResearchNote({ projectPath: created.projectPath, title: 'Source', kind: 'idea' })
+    for (const targetId of [page.createdNode.documentId ?? '', keeper?.documentId ?? '']) {
+      await research.createLink({
+        projectPath: created.projectPath,
+        sourceType: 'note',
+        sourceId: note.note.id,
+        targetType: 'binder-document',
+        targetId,
+        relation: 'supports'
+      })
+    }
+
+    const deletion = await service.deleteBinderNode({ projectPath: created.projectPath, nodeId: page.createdNode.id })
+
+    expect(deletion.removedResearchLinks).toBe(1)
+    const graph = await research.getResearchGraph({ projectPath: created.projectPath })
+    expect(graph.graph.links.map((link) => link.targetId)).toEqual([keeper?.documentId])
   })
 
   it('archives, restores and deletes a project directory', async () => {
@@ -1324,5 +1396,50 @@ describe('ProjectService', () => {
     expect(previewByName.get('sample.epub')?.kind).toBe('epub')
     expect(previewByName.get('sample.odt')?.kind).toBe('html')
     expect(previewByName.get('sample.odt')?.textContent).toContain('ODT body')
+  })
+
+  it('writes a new project and the pages added later in the project language', async () => {
+    const baseDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-project-service-'))
+    cleanupPaths.push(baseDirectory)
+    const service = new ProjectService(undefined, noopIndexAdapter)
+
+    const english = await service.createProject({
+      directory: baseDirectory,
+      projectName: 'harbour',
+      title: 'Harbour Lights',
+      language: 'en-US',
+      template: 'blank',
+      authorProfile: { name: 'Ada Writer', role: 'writer', preferredLanguage: 'en-US' }
+    })
+    expect(english.binder.nodes.find((node) => node.id === 'opening-document')?.title).toBe('Opening document')
+    expect(english.binder.nodes.find((node) => node.id === 'opening-document')?.path).toBe('docs/chapters/documento-iniziale.md')
+    const sheet = await service.loadDocument({ projectPath: english.projectPath, documentId: 'doc-000' })
+    expect(sheet.document.body).toContain('**Project title:** Harbour Lights')
+    const profile = JSON.parse(await readFile(path.join(english.projectPath, 'citations/profiles/default.json'), 'utf8')) as {
+      bibliographyTitle: Record<string, string>
+    }
+    expect(profile.bibliographyTitle).toMatchObject({ 'en-US': 'References', 'it-IT': 'Bibliografia', 'pl-PL': 'Bibliografia' })
+    expect(Object.keys(profile.bibliographyTitle)).toHaveLength(8)
+
+    const german = await service.createProject({
+      directory: baseDirectory,
+      projectName: 'hafen',
+      title: 'Hafenlichter',
+      language: 'de-DE',
+      template: 'thesis',
+      authorProfile: { name: 'Ada Writer', role: 'writer', preferredLanguage: 'de-DE' }
+    })
+    expect(german.binder.nodes.find((node) => node.id === 'intro')?.title).toBe('Einleitung')
+    const chapter = await service.addBinderNode({
+      projectPath: german.projectPath,
+      parentId: 'manuscript',
+      nodeType: 'document',
+      title: 'Kapitel 2',
+      template: 'chapter'
+    })
+    const added = await service.loadDocument({ projectPath: german.projectPath, documentId: chapter.createdNode.documentId ?? '' })
+    expect(added.document.body).toBe('# Kapitel 2\n\n## Ziel\n\n## Entwicklung\n\n## Abschluss\n')
+    const untitled = await service.addBinderNode({ projectPath: german.projectPath, parentId: 'manuscript', nodeType: 'folder' })
+    expect(untitled.createdNode.title).toBe('Neuer Ordner')
   })
 })

@@ -110,7 +110,7 @@ async function launchDesktop(options: { uiZoom?: 10 | 25 | 50 | 75 | 100 | 125 |
   await seedPlugin(seeded.appDataDirectory)
 
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: {
       ...process.env,
       ELECTRON_DISABLE_SANDBOX: '1',
@@ -129,7 +129,7 @@ async function launchFirstRunDesktop(): Promise<{
 }> {
   const homeDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-e2e-first-run-ui-'))
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: {
       ...process.env,
       ELECTRON_DISABLE_SANDBOX: '1',

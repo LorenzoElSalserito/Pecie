@@ -26,7 +26,7 @@ async function seed(home: string, theme: 'light' | 'dark', firstRun: boolean): P
       uiZoom: 100,
       recentProjectPaths: [],
       archivedProjectPaths: [],
-      expertModeEnabled: false,
+      expertModeEnabled: true,
       authorProfile: { name: 'Axe Auditor', role: 'writer', preferredLanguage: 'en-US' },
       preview: { mode: 'ultra-performance', disclosuresSeen: { 'ultra-performance': true }, pageMarkers: { byProjectAndProfile: {} } },
       tutorialProgress: { completedTutorialIds: ['launcher-basics'], skippedTutorialIds: [] },
@@ -38,7 +38,7 @@ async function seed(home: string, theme: 'light' | 'dark', firstRun: boolean): P
 async function launch(theme: 'light' | 'dark', firstRun = false): Promise<{ app: ElectronApplication; page: Page; home: string }> {
   const home = await mkdtemp(path.join(tmpdir(), 'pecie-axe-'))
   await seed(home, theme, firstRun)
-  const app = await electron.launch({ args: ['--no-sandbox', appEntryPath], env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', HOME: home } })
+  const app = await electron.launch({ args: ['--no-sandbox', '--lang=en-US', appEntryPath], env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', HOME: home } })
   let page: Page | undefined
   for (let attempt = 0; attempt < 60 && !page; attempt += 1) {
     page = (await app.windows()).find((entry) => !entry.url().startsWith('data:text/html'))
@@ -104,11 +104,32 @@ test.describe('FASE 6 accessibility audit (axe-core)', () => {
         await page.getByRole('dialog', { name: 'Guide Center' }).waitFor()
         await audit(page, `guide-center-${theme}`, results)
         await page.keyboard.press('Escape')
-        for (const view of ['Timeline', 'Research', 'Outliner', 'Corkboard']) {
+        for (const view of ['Timeline', 'Research', 'Outliner', 'Corkboard', 'Scrivenings']) {
           await page.getByRole('tab', { name: view }).click()
           await page.waitForTimeout(300)
           await audit(page, `view-${view.toLowerCase()}-${theme}`, results)
         }
+        await page.getByRole('tab', { name: 'Editor' }).click()
+        for (const name of ['Show structure', 'Show context']) {
+          const toggle = page.getByRole('button', { name })
+          if (await toggle.isVisible()) await toggle.click()
+        }
+        await page.getByRole('treeitem', { name: 'Opening document', exact: true }).click()
+        await page.getByRole('button', { name: 'Page details' }).click()
+        await page.getByLabel('Tags').waitFor()
+        await audit(page, `workspace-context-${theme}`, results)
+        await page.getByRole('button', { name: 'Global search' }).click()
+        await page.getByRole('dialog', { name: 'Global search' }).waitFor()
+        await audit(page, `global-search-${theme}`, results)
+        await page.keyboard.press('Escape')
+        await page.getByRole('button', { name: 'More actions' }).click()
+        await page.getByRole('menuitem', { name: 'Expert tools' }).click()
+        await page.locator('.expert-history__commit').first().waitFor()
+        await audit(page, `expert-tools-${theme}`, results)
+        await page.keyboard.press('Escape')
+        await page.getByRole('button', { name: 'Back to projects' }).click()
+        await page.locator('.recent-list__item').first().waitFor()
+        await audit(page, `launcher-recents-${theme}`, results)
       } finally {
         await app.close()
         await rm(home, { recursive: true, force: true })

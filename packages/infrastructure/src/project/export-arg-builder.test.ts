@@ -83,6 +83,14 @@ describe('exportFormats registry', () => {
 describe('buildPandocArgs', () => {
   const projectPath = '/workspace/project.pe'
 
+  it('writes whole documents, with their title and encoding, where Pandoc would write only the content', async () => {
+    const input = { fileSystem: new FakeFileSystem(), projectPath: '/abs', inputPath: '/tmp/a.md', outputPath: '/abs/a.out' }
+    for (const format of ['rtf', 'html', 'latex', 'jats', 'tei'] as const)
+      expect(await buildPandocArgs({ ...input, profile: makeProfile({ format }) }), format).toContain('--standalone')
+    for (const format of ['docx', 'odt', 'epub', 'md', 'txt'] as const)
+      expect(await buildPandocArgs({ ...input, profile: makeProfile({ format }) }), format).not.toContain('--standalone')
+  })
+
   it('uses output extension inference for pdf/docx/odt/rtf and skips -t', async () => {
     const fileSystem = new FakeFileSystem()
     for (const format of ['pdf', 'docx', 'odt', 'rtf'] as const) {
@@ -170,6 +178,29 @@ describe('buildPandocArgs', () => {
     expect(args).toContain('--standalone')
     expect(args).toContain('--css')
     expect(args[args.indexOf('--css') + 1]).toBe('/abs/exports/themes/github-markdown.css')
+  })
+
+  it('takes a docx or odt theme of the same format as the reference document, and no other', async () => {
+    const argsFor = (format: ExportFormat, theme: string) =>
+      buildPandocArgs({
+        fileSystem: new FakeFileSystem(),
+        projectPath: '/proj.pe',
+        inputPath: '/tmp/input.md',
+        outputPath: `/tmp/output.${format}`,
+        profile: makeProfile({ format, theme })
+      })
+
+    for (const [format, theme] of [
+      ['docx', 'exports/packs/a/paper.docx'],
+      ['docx', 'exports/packs/a/paper.DOCX'],
+      ['odt', 'exports/packs/a/paper.odt']
+    ] as const) {
+      const args = await argsFor(format, theme)
+      expect(args[args.indexOf('--reference-doc') + 1]).toBe(`/abs/${theme}`)
+    }
+    expect(await argsFor('docx', 'exports/packs/a/paper.odt')).not.toContain('--reference-doc')
+    expect(await argsFor('docx', 'exports/themes/paper.css')).not.toContain('--reference-doc')
+    expect(await argsFor('html', 'exports/packs/a/paper.docx')).not.toContain('--reference-doc')
   })
 
   it('uses an absolute bundled pdf engine path when provided', async () => {
@@ -311,6 +342,6 @@ describe('resolveCitationPandocArgs', () => {
     const fileSystem = new FakeFileSystem()
     await expect(
       resolveCitationPandocArgs(fileSystem, '/workspace/project.pe', 'missing')
-    ).rejects.toThrow(/citation profile non trovato o non valido/)
+    ).rejects.toThrow(/citation-profile-invalid/)
   })
 })

@@ -45,7 +45,7 @@ async function launchDesktop(): Promise<{
   const homeDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-e2e-research-'))
   await seedSettings(homeDirectory)
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: {
       ...process.env,
       ELECTRON_DISABLE_SANDBOX: '1',
@@ -171,12 +171,12 @@ test.describe('FASE 3 Research Workspace', () => {
 
       await researchRoot.getByLabel('PDF paths').fill(pdfPath)
       await researchRoot.getByRole('button', { name: 'Import PDF paths' }).click()
-      await expect(page.getByText('1 PDFs imported into the research library.')).toBeVisible()
+      await expect(page.getByText('1 PDF imported into the research library.')).toBeVisible()
       await expect(researchRoot.getByRole('button', { name: /alpha-source/ })).toBeVisible()
 
       await researchRoot.getByRole('button', { name: /Alpha PDF note/ }).click()
       await researchRoot.getByRole('button', { name: /alpha-source/ }).click()
-      await expect(researchRoot.locator('iframe[title="alpha-source"]')).toBeVisible()
+      await expect(researchRoot.locator('.research-view__pdf .pdf-view__page canvas').first()).toBeVisible()
       await expect(researchRoot.getByRole('button', { name: /Link note.*PDF/i })).toBeEnabled()
 
       await researchRoot.getByRole('button', { name: /Link note.*PDF/i }).click()

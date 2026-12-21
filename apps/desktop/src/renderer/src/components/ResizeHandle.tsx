@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react'
 
 type ResizeHandleProps = {
-  side: 'left' | 'right'
+  /** Left and right sit between the side panels and the main view; reference sits before the reference panel. */
+  side: 'left' | 'right' | 'reference'
   onResize: (deltaX: number) => void
   onResizeEnd: () => void
 }

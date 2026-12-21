@@ -21,14 +21,12 @@ export type FontDefinition = {
   fallback: string
   /** Optical size correction applied to the body size (1 = no change). */
   scale: number
-  /** When true the family also drives the interface font (accessibility fonts). */
-  ui: boolean
   /** Extra tracking for legibility-oriented faces. */
   letterSpacing?: string
   wordSpacing?: string
   /** Whether the bundled files expose an italic axis or faces. */
   italic: boolean
-  license: 'OFL' | 'Apache-2.0' | 'Bitstream'
+  license: 'OFL' | 'Apache-2.0' | 'UFL' | 'Bitstream'
 }
 
 const SERIF_FALLBACK = "Georgia, 'Times New Roman', serif"
@@ -36,23 +34,23 @@ const SANS_FALLBACK = "'Segoe UI', system-ui, sans-serif"
 const MONO_FALLBACK = "'SFMono-Regular', Consolas, monospace"
 
 function serif(id: string, label: string, scale = 1, family = label): FontDefinition {
-  return { id, label, family, category: 'serif', fallback: SERIF_FALLBACK, scale, ui: false, italic: true, license: 'OFL' }
+  return { id, label, family, category: 'serif', fallback: SERIF_FALLBACK, scale, italic: true, license: 'OFL' }
 }
 
 function sans(id: string, label: string, scale = 1, family = label): FontDefinition {
-  return { id, label, family, category: 'sans', fallback: SANS_FALLBACK, scale, ui: false, italic: true, license: 'OFL' }
+  return { id, label, family, category: 'sans', fallback: SANS_FALLBACK, scale, italic: true, license: 'OFL' }
 }
 
 function slab(id: string, label: string, scale = 1, family = label): FontDefinition {
-  return { id, label, family, category: 'slab', fallback: SERIF_FALLBACK, scale, ui: false, italic: true, license: 'OFL' }
+  return { id, label, family, category: 'slab', fallback: SERIF_FALLBACK, scale, italic: true, license: 'OFL' }
 }
 
 function display(id: string, label: string, scale = 1, family = label): FontDefinition {
-  return { id, label, family, category: 'display', fallback: SERIF_FALLBACK, scale, ui: false, italic: true, license: 'OFL' }
+  return { id, label, family, category: 'display', fallback: SERIF_FALLBACK, scale, italic: true, license: 'OFL' }
 }
 
 function mono(id: string, label: string, scale = 0.94, family = label): FontDefinition {
-  return { id, label, family, category: 'mono', fallback: MONO_FALLBACK, scale, ui: false, italic: true, license: 'OFL' }
+  return { id, label, family, category: 'mono', fallback: MONO_FALLBACK, scale, italic: true, license: 'OFL' }
 }
 
 export const FONT_CATALOG: readonly FontDefinition[] = [
@@ -106,6 +104,15 @@ export const FONT_CATALOG: readonly FontDefinition[] = [
   { ...sans('manrope', 'Manrope', 0.96), italic: false },
   sans('dm-sans', 'DM Sans', 0.97),
   sans('cabin', 'Cabin'),
+  sans('figtree', 'Figtree', 0.98),
+  sans('karla', 'Karla', 1.02),
+  sans('montserrat', 'Montserrat', 0.92),
+  sans('nunito', 'Nunito', 0.98),
+  { ...sans('outfit', 'Outfit', 0.98), italic: false },
+  sans('raleway', 'Raleway', 0.98),
+  sans('roboto', 'Roboto', 0.97),
+  sans('rubik', 'Rubik', 0.95),
+  { ...sans('ubuntu', 'Ubuntu', 0.97), license: 'UFL' },
   // ── Legibility & accessibility ──
   {
     id: 'atkinson-hyperlegible',
@@ -114,7 +121,17 @@ export const FONT_CATALOG: readonly FontDefinition[] = [
     category: 'accessible',
     fallback: SANS_FALLBACK,
     scale: 0.97,
-    ui: true,
+    letterSpacing: '0.01em',
+    italic: true,
+    license: 'OFL'
+  },
+  {
+    id: 'atkinson-hyperlegible-next',
+    label: 'Atkinson Hyperlegible Next',
+    family: 'Atkinson Hyperlegible Next',
+    category: 'accessible',
+    fallback: SANS_FALLBACK,
+    scale: 0.97,
     letterSpacing: '0.01em',
     italic: true,
     license: 'OFL'
@@ -126,7 +143,6 @@ export const FONT_CATALOG: readonly FontDefinition[] = [
     category: 'accessible',
     fallback: SANS_FALLBACK,
     scale: 0.94,
-    ui: true,
     letterSpacing: '0.01em',
     wordSpacing: '0.05em',
     italic: false,
@@ -139,7 +155,6 @@ export const FONT_CATALOG: readonly FontDefinition[] = [
     category: 'accessible',
     fallback: "'Atkinson Hyperlegible', Arial, sans-serif",
     scale: 0.88,
-    ui: true,
     letterSpacing: '0.02em',
     wordSpacing: '0.08em',
     italic: true,
@@ -149,21 +164,27 @@ export const FONT_CATALOG: readonly FontDefinition[] = [
   mono('courier-prime', 'Courier Prime', 0.98),
   mono('ibm-plex-mono', 'IBM Plex Mono'),
   mono('jetbrains-mono', 'JetBrains Mono', 0.93),
-  mono('source-code-pro', 'Source Code Pro', 0.94)
+  mono('source-code-pro', 'Source Code Pro', 0.94),
+  { ...mono('fira-code', 'Fira Code', 0.93), italic: false },
+  { ...mono('inconsolata', 'Inconsolata', 1.02), italic: false },
+  mono('red-hat-mono', 'Red Hat Mono', 0.95),
+  mono('roboto-mono', 'Roboto Mono', 0.93)
 ]
 
 export const FONT_CATEGORIES: readonly FontCategory[] = ['serif', 'display', 'slab', 'sans', 'accessible', 'mono']
 
-export const DEFAULT_FONT_PREFERENCE = 'source-serif-4'
+/**
+ * The chosen font is global: it sets every text of the interface and is the default font of the
+ * documents (parts of a document can be given another font). Code stays in the mono face.
+ */
+export const DEFAULT_FONT_PREFERENCE = 'ibm-plex-sans'
 
-/** Interface font: bundled, fixed, independent from the writing font. */
-export const UI_FONT_DEFINITION = FONT_CATALOG.find((font) => font.id === 'ibm-plex-sans') as FontDefinition
+export const DEFAULT_FONT_DEFINITION = FONT_CATALOG.find((font) => font.id === DEFAULT_FONT_PREFERENCE) as FontDefinition
 export const MONO_FONT_DEFINITION = FONT_CATALOG.find((font) => font.id === 'ibm-plex-mono') as FontDefinition
-export const HEADING_FONT_DEFINITION = FONT_CATALOG.find((font) => font.id === 'source-serif-4') as FontDefinition
 
 /** Settings written by Pecie ≤ 0.1.9 used two symbolic values. */
 const LEGACY_FONT_PREFERENCES: Record<string, string> = {
-  classic: DEFAULT_FONT_PREFERENCE,
+  classic: 'source-serif-4',
   dyslexic: 'open-dyslexic'
 }
 
@@ -178,13 +199,9 @@ export function normalizeFontPreference(candidate: unknown): string {
 
 export function getFontDefinition(preference: unknown): FontDefinition {
   const id = normalizeFontPreference(preference)
-  return FONT_CATALOG.find((font) => font.id === id) ?? (FONT_CATALOG[0] as FontDefinition)
+  return FONT_CATALOG.find((font) => font.id === id) ?? DEFAULT_FONT_DEFINITION
 }
 
 export function fontFamilyStack(font: FontDefinition): string {
   return `'${font.family}', ${font.fallback}`
-}
-
-export function isAccessibilityFont(preference: unknown): boolean {
-  return getFontDefinition(preference).category === 'accessible'
 }

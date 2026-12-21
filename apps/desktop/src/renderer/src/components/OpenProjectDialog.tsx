@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 
-import { Banner, Button, Dialog } from '@pecie/ui'
+import { Banner, Button, Dialog, Icon } from '@pecie/ui'
 
 import { t } from '../i18n'
+import { describeError } from './utils'
 import type { OpenProjectDialogProps } from './types'
 
 export function OpenProjectDialog({
@@ -26,6 +27,18 @@ export function OpenProjectDialog({
 
   if (!open) {
     return null
+  }
+
+  const openPath = async (target: string): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      await onOpenProject(target)
+    } catch (caughtError) {
+      setError(describeError(locale, caughtError, 'projectOpenFailed'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -56,19 +69,19 @@ export function OpenProjectDialog({
         {recentProjectPaths.length > 0 ? (
           <section className="context-card">
             <h3>{t(locale, 'recentProjects')}</h3>
-            <div className="recent-list">
+            <ul className="recent-list">
               {recentProjectPaths.map((recentProjectPath) => (
-                <button
-                  key={recentProjectPath}
-                  className="recent-list__item"
-                  onClick={() => void onOpenProject(recentProjectPath)}
-                  type="button"
-                >
-                  <strong>{recentProjectPath.split('/').at(-1)}</strong>
-                  <span>{recentProjectPath}</span>
-                </button>
+                <li className="recent-list__item" key={recentProjectPath}>
+                  <button className="recent-list__open" disabled={busy} onClick={() => void openPath(recentProjectPath)} type="button">
+                    <Icon className="recent-list__icon" name="folder2-open" />
+                    <span className="recent-list__copy">
+                      <strong>{recentProjectPath.split('/').at(-1)}</strong>
+                      <span>{recentProjectPath}</span>
+                    </span>
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
         ) : null}
 
@@ -84,17 +97,7 @@ export function OpenProjectDialog({
           </Button>
           <Button
             disabled={busy || !projectPath.trim()}
-            onClick={async () => {
-              setBusy(true)
-              setError(null)
-              try {
-                await onOpenProject(projectPath.trim())
-              } catch (caughtError) {
-                setError(caughtError instanceof Error ? caughtError.message : '')
-              } finally {
-                setBusy(false)
-              }
-            }}
+            onClick={() => void openPath(projectPath.trim())}
             size="sm"
             type="button"
           >

@@ -5,6 +5,7 @@ import { privacyMaintenanceActions } from '@pecie/schemas'
 import { Banner, Button } from '@pecie/ui'
 
 import { t } from '../../i18n'
+import { ConfirmDialog } from '../ConfirmDialog'
 import { formatFileSize } from '../utils'
 
 export function PrivacySection({
@@ -25,6 +26,22 @@ export function PrivacySection({
   const [privacyInventory, setPrivacyInventory] = useState<PrivacyInventoryResponse | null>(null)
   const [privacyLoading, setPrivacyLoading] = useState(false)
   const [privacyBusyAction, setPrivacyBusyAction] = useState<PrivacyMaintenanceActionId | null>(null)
+  const [pendingAction, setPendingAction] = useState<PrivacyMaintenanceActionId | null>(null)
+
+  const runAction = async (actionId: PrivacyMaintenanceActionId): Promise<void> => {
+    const label = t(locale, privacyMaintenanceActions[actionId].i18nLabel)
+    setPrivacyBusyAction(actionId)
+    try {
+      const response = await window.pecie.invokeSafe('privacy:runMaintenance', { action: actionId, workspaceDirectory, projectPath: currentProjectPath })
+      setPrivacyInventory(await window.pecie.invokeSafe('privacy:getInventory', { workspaceDirectory, projectPath: currentProjectPath }))
+      onStatus(t(locale, 'privacyActionDone', { action: label, reclaimed: formatFileSize(response.reclaimedBytes, locale) }))
+    } catch {
+      onStatus(t(locale, 'privacyActionFailed', { action: label }))
+    } finally {
+      setPrivacyBusyAction(null)
+      setPendingAction(null)
+    }
+  }
 
   const load = useCallback(async () => {
     setPrivacyLoading(true)
@@ -95,17 +112,10 @@ export function PrivacySection({
                   <span>{t(locale, 'privacyActionHint')}</span>
                   <Button
                     disabled={privacyBusyAction === actionId}
-                    onClick={async () => {
-                      const confirmedActionId = actionId as PrivacyMaintenanceActionId
-                      if (action.destructive && !window.confirm(t(locale, 'privacyActionConfirm', { action: t(locale, action.i18nLabel) }))) {
-                        return
-                      }
-                      setPrivacyBusyAction(confirmedActionId)
-                      const response = await window.pecie.invokeSafe('privacy:runMaintenance', { action: confirmedActionId, workspaceDirectory, projectPath: currentProjectPath })
-                      const refreshed = await window.pecie.invokeSafe('privacy:getInventory', { workspaceDirectory, projectPath: currentProjectPath })
-                      setPrivacyInventory(refreshed)
-                      setPrivacyBusyAction(null)
-                      onStatus(t(locale, 'privacyActionDone', { action: t(locale, action.i18nLabel), reclaimed: formatFileSize(response.reclaimedBytes, locale) }))
+                    onClick={() => {
+                      if (!actionId) return
+                      if (action.destructive) setPendingAction(actionId)
+                      else void runAction(actionId)
                     }}
                     size="sm"
                     type="button"
@@ -119,6 +129,18 @@ export function PrivacySection({
           )
         })}
       </div>
+      <ConfirmDialog
+        body={pendingAction ? t(locale, 'privacyActionConfirm', { action: t(locale, privacyMaintenanceActions[pendingAction].i18nLabel) }) : ''}
+        busy={privacyBusyAction !== null}
+        confirmLabel={pendingAction ? t(locale, privacyMaintenanceActions[pendingAction].i18nLabel) : ''}
+        locale={locale}
+        onCancel={() => setPendingAction(null)}
+        onConfirm={() => {
+          if (pendingAction) void runAction(pendingAction)
+        }}
+        open={pendingAction !== null}
+        title={t(locale, 'privacyActionConfirmTitle')}
+      />
     </section>
   )
 }

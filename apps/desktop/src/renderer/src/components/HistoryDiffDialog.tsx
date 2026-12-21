@@ -44,6 +44,9 @@ export function HistoryDiffDialog({
   }
 
   const hasSelectionRestore = Boolean(onRestoreSelection)
+  // A restore preview shows the current text first; a comparison shows it second.
+  const isRestorePreview = 'warning' in diff
+  const currentLabel = t(locale, 'historyCurrentVersion')
 
   return (
     <Dialog open={open} onClose={onClose} size="wide" icon="layout-text-window-reverse" title={title} description={subtitle}>
@@ -51,7 +54,7 @@ export function HistoryDiffDialog({
         <div className="history-diff-dialog__panes">
           <section className="history-diff-pane">
             <header className="history-diff-pane__header">
-              <strong>{diff.before.label}</strong>
+              <strong>{isRestorePreview ? currentLabel : diff.before.label || t(locale, diff.before.content ? 'historyPreviousVersion' : 'historyNoPreviousVersion')}</strong>
               <span>{new Date(diff.before.createdAt).toLocaleString(locale)}</span>
             </header>
             <textarea
@@ -74,13 +77,13 @@ export function HistoryDiffDialog({
           </section>
           <section className="history-diff-pane">
             <header className="history-diff-pane__header">
-              <strong>{diff.after.label}</strong>
+              <strong>{isRestorePreview ? diff.after.label : currentLabel}</strong>
               <span>{new Date(diff.after.createdAt).toLocaleString(locale)}</span>
             </header>
             <pre className="history-diff-pane__content">{diff.after.content}</pre>
           </section>
         </div>
-        {'warning' in diff ? <p className="history-diff-dialog__warning">{diff.warning}</p> : null}
+        {isRestorePreview ? <p className="history-diff-dialog__warning">{t(locale, 'historyRestoreWarning')}</p> : null}
         <div className="dialog-actions">
           <Button onClick={onClose} size="sm" type="button" variant="ghost">
             {t(locale, 'close')}

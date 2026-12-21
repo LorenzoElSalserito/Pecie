@@ -1,10 +1,11 @@
+import { UserFacingError } from '@pecie/schemas'
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 export class ProjectFileSystem {
   public assertProjectPath(projectPath: string): void {
     if (!projectPath.endsWith('.pe')) {
-      throw new Error('Il progetto deve avere estensione .pe')
+      throw new UserFacingError('project-extension-required')
     }
   }
 
@@ -15,7 +16,7 @@ export class ProjectFileSystem {
     const normalizedRoot = `${path.resolve(projectPath)}${path.sep}`
 
     if (!resolved.startsWith(normalizedRoot) && resolved !== path.resolve(projectPath)) {
-      throw new Error(`Path traversal bloccato: ${relativePath}`)
+      throw new Error(`Path traversal blocked: ${relativePath}`)
     }
 
     return resolved

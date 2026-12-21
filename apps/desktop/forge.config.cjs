@@ -9,6 +9,8 @@ const assetPngIconPath = `${assetIconBasePath}.png`
 const assetIcoIconPath = `${assetIconBasePath}.ico`
 const assetIcnsIconPath = `${assetIconBasePath}.icns`
 const exportRuntimeResourcePath = path.resolve(__dirname, 'resources/export-runtime')
+// Bundled typefaces, also read from disk by the PDF engine (it cannot open files inside app.asar).
+const fontsResourcePath = path.resolve(__dirname, 'src/renderer/src/asset/fonts')
 const macPkgIdentity = process.env.PECIE_MAC_PKG_IDENTITY
 
 const makers = [
@@ -67,8 +69,18 @@ module.exports = {
     appCategoryType: 'public.app-category.productivity',
     appCopyright: 'Copyright © Lorenzo DM',
     asar: true,
-    extraResource: [exportRuntimeResourcePath],
-    ignore: [],
+    extraResource: [exportRuntimeResourcePath, fontsResourcePath],
+    // Only what the app runs from goes in the package, as with electron-builder:
+    // no sources, local caches or project notes.
+    ignore: (file) =>
+      Boolean(file) &&
+      !(
+        file === '/package.json' ||
+        file === '/out' ||
+        file.startsWith('/out/') ||
+        file === '/node_modules' ||
+        (file.startsWith('/node_modules/') && !file.startsWith('/node_modules/.vite'))
+      ),
     icon: assetIconBasePath,
     win32metadata: {
       CompanyName: 'Lorenzo DM',

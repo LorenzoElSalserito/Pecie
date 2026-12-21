@@ -1,6 +1,6 @@
 {
   "name": "@pecie/desktop",
-  "version": "0.2.2",
+  "version": "0.2.23",
   "main": "out/main/index.js",
   "productName": "pecie",
   "genericName": "pecie",
@@ -32,7 +32,7 @@
     "make:linux:deb": "npm run package && node ../../scripts/run-desktop-forge.mjs make --platform linux --targets @electron-forge/maker-deb",
     "make:linux:appimage": "npm run prepare:runtime-links && npm run build && npm --prefix ../.. run rebuild:native:desktop && electron-builder --config electron-builder.linux.json --linux AppImage",
     "make:linux:rpm": "node ../../scripts/build-rpm.mjs",
-    "make:linux:release": "npm run make:linux:deb && npm run make:linux:rpm && npm run make:linux:appimage",
+    "make:linux:release": "npm run make:linux:deb && npm run make:linux:rpm && npm run make:linux:appimage && node ../../scripts/certify-linux-artifacts.mjs",
     "make:win": "npm run prepare:runtime-links && npm run build && electron-builder --config electron-builder.win.json --win nsis",
     "make:mac": "npm run package && node ../../scripts/run-desktop-forge.mjs make --platform darwin",
     "make:mac:dmg": "npm run package && node ../../scripts/run-desktop-forge.mjs make --platform darwin --targets @electron-forge/maker-dmg",
@@ -40,11 +40,7 @@
     "test:unit": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "better-sqlite3": "^9.0.0",
-    "markmap-lib": "0.18.12",
-    "markmap-view": "0.18.12",
-    "mermaid": "11.15.0",
-    "recharts": "3.8.1"
+    "better-sqlite3": "^9.0.0"
   },
   "devDependencies": {
     "electron": "^29.0.0"

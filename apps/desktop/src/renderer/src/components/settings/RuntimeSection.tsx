@@ -4,6 +4,7 @@ import type { GetRuntimeCapabilitiesResponse, SupportedLocale } from '@pecie/sch
 import { Banner, Button } from '@pecie/ui'
 
 import { t } from '../../i18n'
+import { describeError } from '../utils'
 import { getRuntimeCapabilityLabel } from './labels'
 
 export function RuntimeSection({ id, locale, showTechnicalDetails }: { id: string; locale: SupportedLocale; showTechnicalDetails: boolean }): React.JSX.Element {
@@ -22,11 +23,11 @@ export function RuntimeSection({ id, locale, showTechnicalDetails }: { id: strin
     } catch (error: unknown) {
       setRuntimeCapabilities([])
       setRuntimeVersion(undefined)
-      setRuntimeError(error instanceof Error ? error.message : 'Unable to load export components.')
+      setRuntimeError(describeError(locale, error, 'exportRuntimeLoadFailed'))
     } finally {
       setRuntimeLoading(false)
     }
-  }, [])
+  }, [locale])
 
   useEffect(() => {
     void load()

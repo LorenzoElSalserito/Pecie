@@ -2,6 +2,7 @@ import type { ExportProfileSupportDecision, ListExportProfilesResponse, RuntimeC
 
 import { t } from '../../i18n'
 import { getRuntimeCapabilityLabel } from '../settings/labels'
+import { localizeLogLine } from '../utils'
 
 function formatRuntimeCapabilityList(locale: SupportedLocale, capabilityIds: RuntimeCapabilityReport['capabilityId'][]): string {
   return capabilityIds.map((capabilityId) => getRuntimeCapabilityLabel(locale, capabilityId)).join(', ')
@@ -77,7 +78,7 @@ export function ExportProfileDetails({ locale, profile, support, runtimeVersion,
         <ul className="stack-list stack-list--tight">
           {diagnostics.map((diagnostic) => (
             <li key={`${diagnostic.profileId}-${diagnostic.sourcePath}`}>
-              <span>{diagnostic.message}</span>
+              <span>{localizeLogLine(locale, diagnostic.message)}</span>
             </li>
           ))}
         </ul>

@@ -5,9 +5,10 @@ import { promisify } from 'node:util'
 
 import { dialog, ipcMain, shell } from 'electron'
 
-import type { IpcContractMap } from '@pecie/schemas'
+import type { IpcContractMap, PreviewMode } from '@pecie/schemas'
 
 import { AppSettingsService } from '../app/app-settings-service'
+import { mainProcessText } from '../app/main-process-text'
 import { AppLoggerService } from '../logging/app-logger-service'
 import { PluginService } from '../plugins/plugin-service'
 import { ExportService } from '../project/export-service'
@@ -53,7 +54,7 @@ export function registerShellHandlers(
       properties: ['openDirectory'],
       filters: [
         {
-          name: 'Pecie Project',
+          name: mainProcessText(await appSettingsService.getLocale()).projectFilter,
           extensions: ['pe']
         }
       ]
@@ -243,45 +244,36 @@ export function registerShellHandlers(
     return response
   })
 
-  ipcMain.handle('preview:renderFast', async (_event, payload: IpcContractMap['preview:renderFast']['request']) => {
-    const mode = (await appSettingsService.getPreviewMode()).mode
-    const response = await previewService.renderFast(payload, mode)
-    await logger.log({
-      level: response.status === 'error' ? 'warn' : 'info',
-      category: 'export',
-      event: 'preview-render-fast',
-      message: 'Preview engine fast pipeline executed.',
-      context: {
-        projectPath: payload.projectPath,
-        documentId: payload.documentId,
-        status: response.status,
-        cacheKey: response.preview?.cacheKey ?? null,
-        regeneratedInMs: response.regeneratedInMs ?? null,
-        mode
-      }
+  const handlePreviewPipeline = <C extends 'preview:renderFast' | 'preview:renderAccurate'>(
+    channel: C,
+    event: string,
+    label: string,
+    render: (payload: IpcContractMap[C]['request'], mode: PreviewMode) => Promise<IpcContractMap[C]['response']>
+  ): void => {
+    ipcMain.handle(channel, async (_event, payload: IpcContractMap[C]['request']) => {
+      const mode = (await appSettingsService.getPreviewMode()).mode
+      const response = await render(payload, mode)
+      await logger.log({
+        level: response.status === 'error' ? 'warn' : 'info',
+        category: 'export',
+        event,
+        message: `Preview engine ${label} pipeline executed.`,
+        context: {
+          projectPath: payload.projectPath,
+          documentId: payload.documentId,
+          status: response.status,
+          cacheKey: response.preview?.cacheKey ?? null,
+          regeneratedInMs: response.regeneratedInMs ?? null,
+          mode
+        }
+      })
+      return response
     })
-    return response
-  })
-
-  ipcMain.handle('preview:renderAccurate', async (_event, payload: IpcContractMap['preview:renderAccurate']['request']) => {
-    const mode = (await appSettingsService.getPreviewMode()).mode
-    const response = await previewService.renderAccurate(payload, mode)
-    await logger.log({
-      level: response.status === 'error' ? 'warn' : 'info',
-      category: 'export',
-      event: 'preview-render-accurate',
-      message: 'Preview engine accurate pipeline executed.',
-      context: {
-        projectPath: payload.projectPath,
-        documentId: payload.documentId,
-        status: response.status,
-        cacheKey: response.preview?.cacheKey ?? null,
-        regeneratedInMs: response.regeneratedInMs ?? null,
-        mode
-      }
-    })
-    return response
-  })
+  }
+  handlePreviewPipeline('preview:renderFast', 'preview-render-fast', 'fast', (payload, mode) => previewService.renderFast(payload, mode))
+  handlePreviewPipeline('preview:renderAccurate', 'preview-render-accurate', 'accurate', (payload, mode) =>
+    previewService.renderAccurate(payload, mode)
+  )
 
   ipcMain.handle('log:event', async (_event, payload: IpcContractMap['log:event']['request']) => logger.log(payload))
 

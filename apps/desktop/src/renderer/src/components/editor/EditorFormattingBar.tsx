@@ -1,4 +1,5 @@
-import type { SupportedLocale } from '@pecie/schemas'
+import type { ProjectTextStyle, SupportedLocale } from '@pecie/schemas'
+import { FONT_CATALOG, FONT_CATEGORIES, fontFamilyStack } from '@pecie/schemas'
 import { Button, Icon, TextField, Tooltip } from '@pecie/ui'
 
 import { t } from '../../i18n'
@@ -10,10 +11,58 @@ export type EditorFormattingBarProps = {
   /** Accessible name and tooltip for an action: label plus keyboard shortcut when there is one. */
   describe: (entry: FormattingActionDefinition) => string
   onAction: (entry: FormattingActionDefinition) => void
+  /** Gives the selected text a font of the catalog, or back the default font (`null`). */
+  onFont: (fontId: string | null) => void
+  /** The named styles of the packs added to the project; without any, there is no menu for them. */
+  styles: readonly ProjectTextStyle[]
+  /** Gives the paragraph or the selected words a named style, or takes it away (`null`). */
+  onStyle: (style: ProjectTextStyle | null) => void
+}
+
+const DEFAULT_FONT_OPTION = 'default'
+/** No style has an id like this one: a pack's ids are words. */
+const NO_STYLE_OPTION = '-'
+
+function StyleMenu({ locale, styles, onStyle }: Pick<EditorFormattingBarProps, 'locale' | 'styles' | 'onStyle'>): React.JSX.Element {
+  const packs = [...new Set(styles.map((style) => style.packTitle))]
+  return (
+    <select
+      aria-label={t(locale, 'markdownStyle')}
+      className="editor-formatting-bar__font"
+      data-testid="editor-style-select"
+      onChange={(event) => {
+        const choice = event.target.value
+        event.target.value = ''
+        if (choice) onStyle(styles.find((style) => style.id === choice) ?? null)
+      }}
+      title={t(locale, 'markdownStyle')}
+      value=""
+    >
+      <option disabled hidden value="">
+        {t(locale, 'markdownStyle')}
+      </option>
+      <option value={NO_STYLE_OPTION}>{t(locale, 'markdownStyleNone')}</option>
+      {packs.flatMap((pack) =>
+        (['paragraph', 'text'] as const).map((kind) => {
+          const entries = styles.filter((style) => style.packTitle === pack && style.kind === kind)
+          const label = t(locale, `markdownStyleKind_${kind}`)
+          return entries.length > 0 ? (
+            <optgroup key={`${pack}-${kind}`} label={packs.length > 1 ? `${pack}: ${label}` : label}>
+              {entries.map((style) => (
+                <option key={style.id} value={style.id}>
+                  {style.name}
+                </option>
+              ))}
+            </optgroup>
+          ) : null
+        })
+      )}
+    </select>
+  )
 }
 
 /** Row 2 of the editor sheet: the writing-assistance toolbar, grouped in text and insert actions. */
-export function EditorFormattingBar({ locale, groups, describe, onAction }: EditorFormattingBarProps): React.JSX.Element {
+export function EditorFormattingBar({ locale, groups, describe, onAction, onFont, styles, onStyle }: EditorFormattingBarProps): React.JSX.Element {
   return (
     <div className="editor-formatting-bar" id="editor-markdown-tools">
       {(['core', 'insert'] as const).map((groupKey) => (
@@ -27,6 +76,35 @@ export function EditorFormattingBar({ locale, groups, describe, onAction }: Edit
                 </button>
               </Tooltip>
             ))}
+            {groupKey === 'core' ? (
+              <select
+                aria-label={t(locale, 'markdownFont')}
+                className="editor-formatting-bar__font"
+                data-testid="editor-font-select"
+                onChange={(event) => {
+                  const choice = event.target.value
+                  event.target.value = ''
+                  if (choice) onFont(choice === DEFAULT_FONT_OPTION ? null : choice)
+                }}
+                title={t(locale, 'markdownFont')}
+                value=""
+              >
+                <option disabled hidden value="">
+                  {t(locale, 'markdownFont')}
+                </option>
+                <option value={DEFAULT_FONT_OPTION}>{t(locale, 'markdownFontDefault')}</option>
+                {FONT_CATEGORIES.map((category) => (
+                  <optgroup key={category} label={t(locale, `fontCategory_${category}`)}>
+                    {FONT_CATALOG.filter((font) => font.category === category).map((font) => (
+                      <option key={font.id} style={{ fontFamily: fontFamilyStack(font) }} value={font.id}>
+                        {font.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            ) : null}
+            {groupKey === 'core' && styles.length > 0 ? <StyleMenu locale={locale} onStyle={onStyle} styles={styles} /> : null}
           </div>
         </div>
       ))}

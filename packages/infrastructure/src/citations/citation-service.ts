@@ -1,5 +1,7 @@
 import path from 'node:path'
 
+import { bibliographyTitles } from '@pecie/domain'
+
 import {
   type CitationAuthor,
   type CitationProfileDiagnostic,
@@ -263,10 +265,7 @@ export class CitationService {
       locale: 'en-US',
       linkCitations: false,
       suppressBibliography: false,
-      bibliographyTitle: {
-        'it-IT': 'Bibliografia',
-        'en-US': 'References'
-      }
+      bibliographyTitle: bibliographyTitles()
     }
   }
 

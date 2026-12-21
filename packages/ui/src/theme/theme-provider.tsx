@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
-import { fontFamilyStack, getFontDefinition, UI_FONT_DEFINITION } from '@pecie/schemas'
+import { DEFAULT_FONT_PREFERENCE, fontFamilyStack, getFontDefinition } from '@pecie/schemas'
 
 import { ThemeContext } from './theme-context'
 import { globalThemeStyles } from './theme.css'
@@ -20,7 +20,7 @@ function resolveTheme(mode: ThemeMode): ResolvedThemeMode {
 export function ThemeProvider({
   children,
   defaultMode = 'system',
-  fontPreference = 'source-serif-4',
+  fontPreference = DEFAULT_FONT_PREFERENCE,
   uiZoom = 100
 }: {
   children: ReactNode
@@ -56,8 +56,11 @@ export function ThemeProvider({
     const root = document.documentElement
     root.dataset.font = font.id
     root.dataset.fontCategory = font.category
-    root.style.setProperty('--pecie-font-body', fontFamilyStack(font))
-    root.style.setProperty('--pecie-font-ui', fontFamilyStack(font.ui ? font : UI_FONT_DEFINITION))
+    // One font for the whole app: interface, headings and the default text of the documents.
+    const stack = fontFamilyStack(font)
+    root.style.setProperty('--pecie-font-body', stack)
+    root.style.setProperty('--pecie-font-heading', stack)
+    root.style.setProperty('--pecie-font-ui', stack)
     root.style.setProperty('--pecie-font-body-letter-spacing', font.letterSpacing ?? 'normal')
     root.style.setProperty('--pecie-font-body-word-spacing', font.wordSpacing ?? 'normal')
   }, [fontPreference])
@@ -71,7 +74,8 @@ export function ThemeProvider({
 
     const font = getFontDefinition(fontPreference)
     const fontScale = font.scale
-    const uiFontScale = font.ui ? Math.min(1, font.scale + 0.04) : 1
+    // Interface sizes follow the font's optical size, but never grow past the design sizes.
+    const uiFontScale = Math.min(1, font.scale + 0.04)
     const zoomScale = uiZoom / 100
     document.documentElement.style.setProperty('--pecie-body-size', `${tokens.typography.body.size * fontScale * zoomScale}px`)
     document.documentElement.style.setProperty('--pecie-heading-size', `${tokens.typography.heading.size * uiFontScale * zoomScale}px`)

@@ -284,7 +284,6 @@ export function SetupWizard({ bootstrap, onPreviewChange, onComplete }: SetupWiz
         <div className="setup-card__header">
           <div>
             <img alt="" className="brand-mark" src={appIcon} />
-            <p className="eyebrow">{t(locale, currentStep === 0 ? 'stepWorkspace' : 'stepAuthor')}</p>
             <h1>{t(locale, 'setupTitle')}</h1>
             <p className="muted-copy">{t(locale, 'setupBody')}</p>
           </div>
@@ -330,26 +329,10 @@ export function SetupWizard({ bootstrap, onPreviewChange, onComplete }: SetupWiz
                 <Icon name="check2" />
               </div>
               <div className="setup-celebration__copy">
-                <p className="eyebrow">{t(locale, 'setupReadyEyebrow')}</p>
                 <h2>{t(locale, 'setupCelebrationTitle')}</h2>
                 <p className="muted-copy">{t(locale, 'setupCelebrationBody')}</p>
               </div>
             </div>
-          ) : currentStep === 0 ? (
-            <>
-              <div aria-hidden="true" className="setup-step-hero">
-                <div className="setup-step-hero__icon-shell">
-                  <Icon className="setup-step-hero__icon" name={currentStepIcon} />
-                </div>
-              </div>
-              <div className="section-heading section-heading--compact">
-                <div>
-                  <p className="eyebrow">{t(locale, 'stepWorkspace')}</p>
-                  <h2>{t(locale, 'setupWorkspaceTitle')}</h2>
-                </div>
-              </div>
-              <WorkspaceFields locale={locale} setSettings={setDraft} settings={draft} />
-            </>
           ) : (
             <>
               <div aria-hidden="true" className="setup-step-hero">
@@ -358,12 +341,13 @@ export function SetupWizard({ bootstrap, onPreviewChange, onComplete }: SetupWiz
                 </div>
               </div>
               <div className="section-heading section-heading--compact">
-                <div>
-                  <p className="eyebrow">{t(locale, 'stepAuthor')}</p>
-                  <h2>{t(locale, 'setupAuthorTitle')}</h2>
-                </div>
+                <h2>{t(locale, currentStep === 0 ? 'setupWorkspaceTitle' : 'setupAuthorTitle')}</h2>
               </div>
-              <AuthorFields locale={locale} nameError={authorNameError} setSettings={setDraft} settings={draft} />
+              {currentStep === 0 ? (
+                <WorkspaceFields locale={locale} setSettings={setDraft} settings={draft} />
+              ) : (
+                <AuthorFields locale={locale} nameError={authorNameError} setSettings={setDraft} settings={draft} />
+              )}
             </>
           )}
         </div>

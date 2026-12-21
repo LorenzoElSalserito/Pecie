@@ -21,10 +21,27 @@ async function walk(directory: string, accept: (name: string) => boolean): Promi
 }
 
 /**
- * Classes that are produced dynamically (template literals, BEM modifiers built from state, Monaco
- * and library hooks). A class listed here is allowed to appear only in CSS.
+ * Modifier classes whose suffix comes from state at runtime (`toast--${tone}`, `pecie-btn--${size}`),
+ * so the full class never appears literally in the source. Each entry must match a template literal
+ * in a component; a prefix that covers no such class is dead weight and hides orphan selectors.
  */
-const DYNAMIC_PREFIXES = ['monaco-', 'mtk', 'view-', 'margin', 'page-marker', 'fade-in-up', 'tutorial-target', 'save-indicator--', 'toast--', 'status-pill--', 'binder-tree__item--', 'binder-tree__marker--', 'binder-node-badge--', 'segmented-control__item--', 'editor-layout--', 'editor-pane--', 'editor-surface--', 'editor-monaco--', 'editor-footer__session--', 'workspace-grid--', 'workspace-binder--', 'workspace-context--', 'template-card--', 'context-section__body--', 'tutorial-coach__card--', 'tutorial-coach__segment--', 'setup-step--', 'wizard-progress__step--', 'wizard-progress__connector--', 'font-picker__option--', 'binder-tree__progress-fill--', 'empty-state__icon--', 'pecie-btn--', 'pecie-icon--', 'toggle-chip--', 'format-chip__', 'radio-group__option--', 'settings-nav__item--', 'timeline-item--', 'corkboard-card--', 'scrivenings-sheet--', 'outliner-table__row--', 'link-list-button--', 'message-box--', 'workspace-view-chip--', 'context-card--', 'attachment-preview-text--', 'dialog-card--', 'history-diff-pane__content--', 'quick-resume-banner', 'binder-search--', 'binder-attachments--', 'binder-actions--', 'context-metric-row--', 'dialog-actions--', 'field--', 'field-input-shell__placeholder--', 'stack-list--', 'section-heading--', 'guide-grid--', 'launcher-main__action-group--', 'launcher-hero__', 'workspace-header--', 'workspace-toggle__icon--', 'guide-center__nav-item--', 'binder-tree__section-divider--', 'binder-tree__section-divider-icon--', 'binder-tree__disclosure--', 'field-hint--', 'resize-handle--', 'workspace-header__action-group--', 'setup-overview__', 'pecie-tooltip-', 'global-search-', 'privacy-', 'meta-list__', 'context-pulse-', 'writing-hub-', 'editor-blueprint', 'metric-grid', 'welcome-', 'hero-commitments', 'template-gallery', 'template-preview', 'template-picker', 'attachment-row', 'support-library', 'contribution-', 'context-status-strip', 'timeline-view-', 'timeline-compact-event', 'research-view__', 'workspace-view-kpi', 'editor-toolbar', 'prose-block', 'citation-library-diagnostic__severity--']
+const DYNAMIC_PREFIXES = [
+  'citation-library-diagnostic__severity--',
+  'binder-tree__item--drop-',
+  'editor-layout--',
+  'pecie-btn--',
+  'pecie-icon--',
+  'reference-pane__body--',
+  'scrivenings-sheet__state--',
+  'expert-changes__item--',
+  'expert-history__dot--',
+  'expert-logs__entry--',
+  'resize-handle--',
+  'save-indicator--',
+  'setup-step--',
+  'status-pill--',
+  'toast--'
+]
 
 describe('stylesheet selectors are backed by markup', () => {
   it('reports every class selector that no component or primitive renders', async () => {
@@ -36,7 +53,10 @@ describe('stylesheet selectors are backed by markup', () => {
       const css = (await readFile(file, 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '')
       for (const match of css.matchAll(/\.([a-zA-Z_][\w-]*)/g)) declared.add(match[1])
     }
-    const orphans = [...declared].filter((className) => !sources.includes(className) && !DYNAMIC_PREFIXES.some((prefix) => className.startsWith(prefix)))
+    const notLiteral = [...declared].filter((className) => !sources.includes(className))
+    const orphans = notLiteral.filter((className) => !DYNAMIC_PREFIXES.some((prefix) => className.startsWith(prefix)))
     expect(orphans.sort(), `orphan selectors: ${orphans.sort().join(', ')}`).toEqual([])
+    const idlePrefixes = DYNAMIC_PREFIXES.filter((prefix) => !notLiteral.some((className) => className.startsWith(prefix)))
+    expect(idlePrefixes, `dynamic prefixes that cover no generated class: ${idlePrefixes.join(', ')}`).toEqual([])
   })
 })

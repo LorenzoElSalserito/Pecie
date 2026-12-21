@@ -1,5 +1,4 @@
 import {
-  type ExportFormat,
   type ExportProfile,
   type PaginatedPreview,
   type PreviewMode,
@@ -181,12 +180,4 @@ function escapeAttribute(value: string): string {
     if (char === '<') return '&lt;'
     return '&gt;'
   })
-}
-
-export function pipelineForFormat(format: ExportFormat, requestedPipeline: PreviewPipeline): PreviewPipeline {
-  const capability = previewCapabilities[format]
-  if (capability.previewKind === 'visual') {
-    return requestedPipeline
-  }
-  return 'html-print-css'
 }

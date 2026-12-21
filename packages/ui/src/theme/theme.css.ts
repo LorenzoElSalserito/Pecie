@@ -1,4 +1,4 @@
-import { HEADING_FONT_DEFINITION, MONO_FONT_DEFINITION, UI_FONT_DEFINITION, fontFamilyStack } from '@pecie/schemas'
+import { DEFAULT_FONT_DEFINITION, MONO_FONT_DEFINITION, fontFamilyStack } from '@pecie/schemas'
 
 import { elevationTokens, flattenSemanticPalette, iconSizeTokens, motionTokens, semanticTokens, type SemanticPalette } from './semantic-tokens'
 import { paletteExtras, tokens } from './tokens'
@@ -9,6 +9,16 @@ function toCssVariables(prefix: string, values: Record<string, string | number>)
     .join('\n')
 }
 
+/** Length scales are stored as numbers; CSS needs the unit, or every `var()` using them is invalid. */
+function toPxVariables(prefix: string, values: Record<string, number>): string {
+  return toCssVariables(prefix, Object.fromEntries(Object.entries(values).map(([key, value]) => [key, `${value}px`])))
+}
+
+/** Same as `toPxVariables`, in rem (16px root at 100% zoom), so the values grow and shrink with the UI zoom. */
+function toRemVariables(prefix: string, values: Record<string, number>): string {
+  return toCssVariables(prefix, Object.fromEntries(Object.entries(values).map(([key, value]) => [key, `${value / 16}rem`])))
+}
+
 function semanticVariables(palette: SemanticPalette): string {
   return toCssVariables('--pecie', flattenSemanticPalette(palette))
 }
@@ -16,19 +26,18 @@ function semanticVariables(palette: SemanticPalette): string {
 export const globalThemeStyles = `
 :root {
   color-scheme: light dark;
-  ${toCssVariables('--pecie-icon-size', Object.fromEntries(Object.entries(iconSizeTokens).map(([key, value]) => [key, `${value}px`])))}
+  ${toPxVariables('--pecie-icon-size', iconSizeTokens)}
   ${toCssVariables('--pecie-elevation', elevationTokens)}
   ${toCssVariables('--pecie-motion', Object.fromEntries(Object.entries(motionTokens.duration).map(([key, value]) => [key, `${value}ms`])))}
   ${toCssVariables('--pecie-ease', motionTokens.easing)}
   ${toCssVariables('--pecie-palette', paletteExtras)}
-  ${toCssVariables('--pecie-space', tokens.spacing)}
-  ${toCssVariables('--pecie-radius', tokens.radius)}
+  ${toRemVariables('--pecie-space', tokens.spacing)}
+  ${toPxVariables('--pecie-radius', tokens.radius)}
   ${toCssVariables('--pecie-shadow', tokens.shadow)}
   ${toCssVariables('--pecie-transition', tokens.transition)}
-  --pecie-font-heading: ${fontFamilyStack(HEADING_FONT_DEFINITION)};
-  --pecie-font-serif: ${fontFamilyStack(HEADING_FONT_DEFINITION)};
-  --pecie-font-body: ${fontFamilyStack(HEADING_FONT_DEFINITION)};
-  --pecie-font-ui: ${fontFamilyStack(UI_FONT_DEFINITION)};
+  --pecie-font-heading: ${fontFamilyStack(DEFAULT_FONT_DEFINITION)};
+  --pecie-font-body: ${fontFamilyStack(DEFAULT_FONT_DEFINITION)};
+  --pecie-font-ui: ${fontFamilyStack(DEFAULT_FONT_DEFINITION)};
   --pecie-font-mono: ${fontFamilyStack(MONO_FONT_DEFINITION)};
   --pecie-font-body-scale: 1;
   --pecie-font-ui-scale: 1;

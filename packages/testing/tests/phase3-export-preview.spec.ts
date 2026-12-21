@@ -4,6 +4,8 @@ import path from 'node:path'
 
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 
+import { readFromZip } from './support/zip'
+
 const appEntryPath = path.resolve(__dirname, '../../../apps/desktop/out/main/index.js')
 
 async function seedSettings(homeDirectory: string): Promise<string> {
@@ -57,7 +59,7 @@ async function launchDesktop(): Promise<{
   const homeDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-e2e-export-preview-'))
   const workspaceDirectory = await seedSettings(homeDirectory)
   const electronApp = await electron.launch({
-    args: ['--no-sandbox', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
     env: {
       ...process.env,
       ELECTRON_DISABLE_SANDBOX: '1',
@@ -121,6 +123,10 @@ test.describe('FASE 3 Export Preview', () => {
       )
 
       expect(formatValues).toEqual(['pdf', 'docx', 'odt', 'rtf', 'epub', 'html', 'latex', 'jats', 'tei', 'md', 'txt'])
+
+      // Default profiles are named in the language of the interface.
+      const profiles = exportDialog.getByLabel('Export profile').locator('option')
+      await expect(profiles).toContainText(['Custom Blank - PDF', 'Custom Blank - PDF from Markdown'])
     } finally {
       await electronApp.close()
       await rm(homeDirectory, { recursive: true, force: true })
@@ -168,6 +174,33 @@ test.describe('FASE 3 Export Preview', () => {
           }
         })
         .toBe(true)
+      await expect(exportDialog).toContainText('Export finished with the profile “Custom Blank - Markdown”.')
+      await expect(exportDialog).toContainText(`Saved in ${outputPath}`)
+    } finally {
+      await electronApp.close()
+      await rm(homeDirectory, { recursive: true, force: true })
+    }
+  })
+
+  test('prints a title with signs of Markdown or HTML just as it is written', async () => {
+    const { electronApp, page, homeDirectory, workspaceDirectory } = await launchDesktop()
+
+    try {
+      await createBlankProject(page, 'Notes on <work> & *study*')
+      const exportDialog = await openExportDialog(page)
+      await exportDialog.locator('select').first().selectOption('epub')
+      const outputPath = await exportDialog.getByLabel('Output path').inputValue()
+      expect(outputPath).toMatch(/\.epub$/)
+
+      // A path outside the project is refused in plain words.
+      await exportDialog.getByLabel('Output path').fill(path.join(workspaceDirectory, 'title.epub'))
+      await exportDialog.getByRole('button', { name: 'Start export' }).click()
+      await expect(exportDialog).toContainText('Pecie saves exports inside the project, in the folder exports/out/.')
+
+      await exportDialog.getByLabel('Output path').fill(outputPath)
+      await exportDialog.getByRole('button', { name: 'Start export' }).click()
+      await expect(exportDialog).toContainText(`Saved in ${outputPath}`, { timeout: 30_000 })
+      expect(readFromZip(outputPath, 'EPUB/text/title_page.xhtml')).toContain('Notes on &lt;work&gt; &amp; *study*</h1>')
     } finally {
       await electronApp.close()
       await rm(homeDirectory, { recursive: true, force: true })

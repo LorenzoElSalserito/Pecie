@@ -2,23 +2,25 @@ import type React from 'react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 
 import Editor from '@monaco-editor/react'
-import { marked } from 'marked'
 import type * as Monaco from 'monaco-editor'
 import { Button, EmptyState } from '@pecie/ui'
-import { renderVisualBlocksInMarkdown } from '@pecie/domain'
-import { visualBlockInsertCommands } from '@pecie/schemas'
+import { renderVisualBlocksInMarkdown, textStyleCss, visualBlockText } from '@pecie/domain'
+import { FONT_CATALOG, fontFamilyStack, visualBlockInsertCommands, type ProjectTextStyle } from '@pecie/schemas'
 
 import { t } from '../i18n'
 import { useDocumentEditor } from '../hooks/useDocumentEditor'
 import { ImageInsertDialog } from './ImageInsertDialog'
 import { EditorFooter } from './editor/EditorFooter'
 import { EditorFormattingBar, EditorTableDialog } from './editor/EditorFormattingBar'
+import { FORMATTING_SHORTCUTS, shortcutToKeybinding } from './editor/formatting-keybindings'
 import { EditorStatusBar } from './editor/EditorStatusBar'
 import { EditorTitleField } from './editor/EditorTitleField'
 import { EditorWordGoalCard } from './editor/EditorWordGoalCard'
+import { currentPecieMonacoTheme, definePecieMonacoThemes, type PecieMonacoTheme } from './editor/monaco-themes'
 import type { CitationLibraryStatus, FormattingActionDefinition } from './editor/types'
 import type { EditorFormatAction, EditorSurfaceProps, EditorViewMode, MonacoEditorComponent } from './types'
-import { applyMarkdownFormat, getWordCount, insertMarkdownTable, replaceEditorSelection, sanitizeRenderedMarkdown } from './utils'
+import { applyFontToSelection, applyMarkdownFormat, applyTextStyleToSelection, PROJECT_PACKS_EVENT, FOCUS_EDITOR_EVENT, isBrowsingBinderByKeyboard, REVEAL_EDITOR_LINE_EVENT, getWordCount, insertMarkdownTable, replaceEditorSelection, sanitizeRenderedMarkdown } from './utils'
+import { renderPreviewMarkdown } from './preview-markdown'
 
 const MonacoEditor = Editor as unknown as MonacoEditorComponent
 const WORD_GOAL_STORAGE_KEY = 'pecie.documentWordGoals'
@@ -94,26 +96,11 @@ function resolvePreviewImageSources(renderedHtml: string, projectPath: string, d
   return parsedDocument.body.innerHTML
 }
 
-const formattingShortcuts: Partial<Record<EditorFormatAction, string>> = {
-  heading: 'Ctrl+Alt+1',
-  bold: 'Ctrl+B',
-  italic: 'Ctrl+I',
-  underline: 'Ctrl+U',
-  strikethrough: 'Ctrl+Shift+X',
-  bullets: 'Ctrl+Shift+7',
-  numbered: 'Ctrl+Shift+8',
-  checklist: 'Ctrl+Shift+9',
-  quote: 'Ctrl+Shift+.',
-  link: 'Ctrl+K',
-  image: 'Ctrl+Shift+I',
-  citation: 'Ctrl+Alt+C',
-  footnote: 'Ctrl+Alt+F',
-  inlineCode: 'Ctrl+E',
-  codeBlock: 'Ctrl+Alt+E',
-  highlight: 'Ctrl+Alt+H',
-  superscript: 'Ctrl+.',
-  subscript: 'Ctrl+,',
-  table: 'Ctrl+Alt+T'
+
+/** A font Pecie ships looks here as in the rest of the app; one of a pack is only in its exports. */
+function previewFontFamily(family: string): string {
+  const font = FONT_CATALOG.find((entry) => entry.family.toLowerCase() === family.toLowerCase())
+  return font ? fontFamilyStack(font) : `'${family.replace(/[\\']/g, '')}', serif`
 }
 
 export function EditorSurface({
@@ -131,17 +118,23 @@ export function EditorSurface({
   onUpdateAppSettings,
   onDocumentSaved,
   onManualSaved,
+  onExternalDocumentChange,
   onBodySnapshot,
   onSaveStateChange,
   onWordCountChange,
   onSelectionRangeChange,
-  onPageMarkersSummaryChange
+  onPageMarkersSummaryChange,
+  onOpenNode
 }: EditorSurfaceProps): React.JSX.Element {
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const monacoRef = useRef<typeof Monaco | null>(null)
   const citationCompletionDisposableRef = useRef<Monaco.IDisposable | null>(null)
-  const [monacoTheme, setMonacoTheme] = useState<'vs' | 'vs-dark'>(document.documentElement.dataset.theme === 'dark' ? 'vs-dark' : 'vs')
+  // The editor's keyboard shortcuts run the same actions as the formatting bar, with the latest state.
+  const formattingHandlerRef = useRef<(entry: FormattingActionDefinition) => void>(() => undefined)
+  const formattingActionsRef = useRef<FormattingActionDefinition[]>([])
+  const [monacoTheme, setMonacoTheme] = useState<PecieMonacoTheme>(currentPecieMonacoTheme)
   const [viewMode, setViewMode] = useState<EditorViewMode>('write')
+  const [textStyles, setTextStyles] = useState<ProjectTextStyle[]>([])
 
   // The writing font is a bundled webface chosen at runtime: Monaco caches glyph metrics per
   // font-family string, so re-measure whenever a face finishes loading or the catalog choice changes.
@@ -221,16 +214,29 @@ export function EditorSurface({
     ],
     [locale]
   )
-  const { draftBody, draftTitle, documentId, saveState, setDraftBody, setDraftTitle, statusMessage } = useDocumentEditor(
+  const { bodyRevision, draftBody, draftTitle, documentId, replaceDraftBody, saveState, setDraftBody, setDraftTitle, statusMessage } = useDocumentEditor(
     locale,
     project,
     selectedNode,
     reloadToken ?? 0,
     authorProfile,
     onDocumentSaved,
-    onManualSaved
+    onManualSaved,
+    onExternalDocumentChange
   )
   const deferredDraftBody = useDeferredValue(draftBody)
+  // While writing, the editor holds the text and reports each change. It is not given the body back
+  // on every render: a render that lags a keystroke would replace the text and drop that keystroke.
+  // A body that comes from elsewhere (loading, a merged note, a plugin) is pushed in here instead.
+  const draftBodyRef = useRef(draftBody)
+  draftBodyRef.current = draftBody
+  useEffect(() => {
+    const editor = editorRef.current
+    const model = editor?.getModel()
+    if (!editor || !model || model.getValue() === draftBodyRef.current) return
+    editor.executeEdits('pecie-load', [{ range: model.getFullModelRange(), text: draftBodyRef.current, forceMoveMarkers: true }])
+    editor.pushUndoStop()
+  }, [bodyRevision])
   const wordCount = useMemo(() => getWordCount(draftBody), [draftBody])
   const activeDocumentId = selectedNode?.documentId ?? null
   const activeProfileId = project.manifest.defaultExportProfile
@@ -240,19 +246,67 @@ export function EditorSurface({
   const wordGoalProgress = currentWordGoal ? Math.min(wordCount / currentWordGoal, 1) : 0
   const sessionWordDelta = wordCount - sessionStartWordCount
   const sessionWordDeltaLabel = `${sessionWordDelta >= 0 ? '+' : ''}${sessionWordDelta.toLocaleString(locale)}`
+  const wikiPages = useMemo(
+    () =>
+      new Map(
+        project.binder.nodes
+          .filter((node) => node.type === 'document')
+          .map((node) => [node.title.trim().toLocaleLowerCase(), node.id] as const)
+      ),
+    [project.binder.nodes]
+  )
+  const previewRef = useRef<HTMLElement | null>(null)
+  // Links between pages open the linked page; the anchors are focusable, so Enter works too.
+  useEffect(() => {
+    const preview = previewRef.current
+    if (!preview || !onOpenNode) return
+    const openLink = (event: MouseEvent): void => {
+      const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a.wiki-link')
+      if (!link?.dataset.nodeId) return
+      event.preventDefault()
+      onOpenNode(link.dataset.nodeId)
+    }
+    preview.addEventListener('click', openLink)
+    return () => preview.removeEventListener('click', openLink)
+  }, [onOpenNode])
+  useEffect(() => {
+    let ignore = false
+    const load = async (): Promise<void> => {
+      const { styles } = await window.pecie
+        .invokeSafe('templatePacks:listTextStyles', { projectPath: project.projectPath })
+        .catch(() => ({ styles: [] }))
+      if (!ignore) setTextStyles(styles)
+    }
+    const reload = (): void => void load()
+    reload()
+    window.addEventListener(PROJECT_PACKS_EVENT, reload)
+    return () => {
+      ignore = true
+      window.removeEventListener(PROJECT_PACKS_EVENT, reload)
+    }
+  }, [project.projectPath])
+  // The colours of a pack are chosen for white paper, so the dark theme keeps its own.
+  const textStylePreviewCss = useMemo(
+    () =>
+      textStyleCss(textStyles, {
+        selector: (id) => `.markdown-render [data-style="${id}"]`,
+        colors: monacoTheme === 'pecie-light',
+        fontFamily: previewFontFamily
+      }),
+    [monacoTheme, textStyles]
+  )
   const renderedMarkdown = useMemo(
     () =>
       sanitizeRenderedMarkdown(
         resolvePreviewImageSources(
-          marked.parse(renderVisualBlocksInMarkdown(draftBody || `# ${t(locale, 'markdownPreviewEmpty')}`), {
-            breaks: true,
-            gfm: true
-          }) as string,
+          renderPreviewMarkdown(renderVisualBlocksInMarkdown(draftBody || `# ${t(locale, 'markdownPreviewEmpty')}`, visualBlockText(project.manifest.language)), wikiPages, (title) =>
+            t(locale, 'wikiLinkMissing', { title })
+          ),
           project.projectPath,
           selectedNode?.path ?? ''
         )
       ),
-    [draftBody, locale, project.projectPath, selectedNode?.path]
+    [draftBody, locale, project.manifest.language, project.projectPath, selectedNode?.path, wikiPages]
   )
 
   useEffect(() => {
@@ -286,7 +340,7 @@ export function EditorSurface({
 
   useEffect(() => {
     const observer = new MutationObserver(() => {
-      setMonacoTheme(document.documentElement.dataset.theme === 'dark' ? 'vs-dark' : 'vs')
+      setMonacoTheme(currentPecieMonacoTheme())
     })
     observer.observe(document.documentElement, { attributeFilter: ['data-theme'] })
     return () => observer.disconnect()
@@ -341,11 +395,33 @@ export function EditorSurface({
     if (selectedNode?.type !== 'document') {
       return
     }
+    if (isBrowsingBinderByKeyboard()) {
+      return
+    }
     const timer = window.setTimeout(() => {
       editorRef.current?.focus()
     }, 0)
     return () => window.clearTimeout(timer)
   }, [selectedNode?.documentId, selectedNode?.type])
+
+  useEffect(() => {
+    const focusEditor = (): void => editorRef.current?.focus()
+    const revealLine = (event: Event): void => {
+      const line = (event as CustomEvent<{ line: number }>).detail?.line
+      const editor = editorRef.current
+      if (!editor || !line) return
+      setViewMode((current) => (current === 'preview' ? 'write' : current))
+      editor.revealLineInCenter(line)
+      editor.setPosition({ lineNumber: line, column: 1 })
+      editor.focus()
+    }
+    window.addEventListener(FOCUS_EDITOR_EVENT, focusEditor)
+    window.addEventListener(REVEAL_EDITOR_LINE_EVENT, revealLine)
+    return () => {
+      window.removeEventListener(FOCUS_EDITOR_EVENT, focusEditor)
+      window.removeEventListener(REVEAL_EDITOR_LINE_EVENT, revealLine)
+    }
+  }, [])
 
   useEffect(() => {
     setViewMode('write')
@@ -409,9 +485,12 @@ export function EditorSurface({
   )
 
   function formatToolbarTooltip(entry: FormattingActionDefinition): string {
-    const shortcut = entry.action in formattingShortcuts ? formattingShortcuts[entry.action as EditorFormatAction] : undefined
+    const shortcut = (FORMATTING_SHORTCUTS as Partial<Record<string, string>>)[entry.action]
     return shortcut ? `${entry.label} - ${shortcut}` : entry.label
   }
+
+  formattingHandlerRef.current = handleFormattingAction
+  formattingActionsRef.current = formattingActions
 
   function handleFormattingAction(entry: FormattingActionDefinition): void {
     if (!editorRef.current) return
@@ -441,6 +520,16 @@ export function EditorSurface({
       return
     }
     applyMarkdownFormat(editorRef.current, entry.action, formatPlaceholders)
+  }
+
+  function handleFontChoice(fontId: string | null): void {
+    if (!editorRef.current) return
+    applyFontToSelection(editorRef.current, fontId, t(locale, 'markdownFontPlaceholder'))
+  }
+
+  function handleStyleChoice(style: ProjectTextStyle | null): void {
+    if (!editorRef.current) return
+    applyTextStyleToSelection(editorRef.current, style, t(locale, 'markdownFontPlaceholder'))
   }
 
   function handleWordGoalSave(): void {
@@ -495,7 +584,7 @@ export function EditorSurface({
     })
     if (mergedDocument) {
       setDraftTitle(mergedDocument.title)
-      setDraftBody(mergedDocument.body)
+      replaceDraftBody(mergedDocument.body)
       setIngestHighlight({
         token: Date.now(),
         position: highlightPosition
@@ -710,15 +799,20 @@ export function EditorSurface({
               onToggleWordGoalEditor={() => setIsWordGoalEditorOpen((current) => !current)}
               onViewModeChange={setViewMode}
               preferences={preferences}
-              saveState={saveState}
               showPageMarkers={showPageMarkers}
-              statusMessage={statusMessage}
               viewMode={viewMode}
-              wordCount={wordCount}
             />
             {isMarkdownToolsOpen ? (
               <>
-                <EditorFormattingBar describe={formatToolbarTooltip} groups={toolbarGroups} locale={locale} onAction={handleFormattingAction} />
+                <EditorFormattingBar
+                  describe={formatToolbarTooltip}
+                  groups={toolbarGroups}
+                  locale={locale}
+                  onAction={handleFormattingAction}
+                  onFont={handleFontChoice}
+                  onStyle={handleStyleChoice}
+                  styles={textStyles}
+                />
                 {isTableDialogOpen ? (
                   <EditorTableDialog
                     columns={tableColumns}
@@ -759,12 +853,17 @@ export function EditorSurface({
               >
                 <div
                   className={`editor-monaco${preferences.typewriterMode ? ' editor-monaco--typewriter' : ''}${ingestHighlight ? ' editor-monaco--ingest-highlight' : ''}`}
-                  onDragOver={(event) => {
+                  // Capture phase: Monaco handles drops of its own and would swallow a note dropped on the text.
+                  onDragOverCapture={(event) => {
                     if (event.dataTransfer.types.includes('application/x-pecie-support-node')) {
                       event.preventDefault()
+                      event.stopPropagation()
+                      event.dataTransfer.dropEffect = 'move'
                     }
                   }}
-                  onDrop={(event) => {
+                  onDropCapture={(event) => {
+                    if (!event.dataTransfer.types.includes('application/x-pecie-support-node')) return
+                    event.stopPropagation()
                     void handleSupportDrop(event)
                   }}
                   style={
@@ -776,11 +875,21 @@ export function EditorSurface({
                   {ingestHighlight ? <span aria-hidden="true" className="editor-monaco__ingest-flash" key={ingestHighlight.token}></span> : null}
                   <MonacoEditor
                     height="100%"
+                    beforeMount={definePecieMonacoThemes}
                     language="markdown"
                     onChange={(value: string | undefined) => setDraftBody(value ?? '')}
                     onMount={(editor: Monaco.editor.IStandaloneCodeEditor, monaco: typeof Monaco) => {
                       editorRef.current = editor
                       monacoRef.current = monaco
+                      if (editor.getValue() !== draftBodyRef.current) editor.setValue(draftBodyRef.current)
+                      for (const [action, shortcut] of Object.entries(FORMATTING_SHORTCUTS)) {
+                        const keybinding = shortcutToKeybinding(shortcut, monaco)
+                        if (keybinding === null) continue
+                        editor.addCommand(keybinding, () => {
+                          const entry = formattingActionsRef.current.find((item) => item.action === action)
+                          if (entry) formattingHandlerRef.current(entry)
+                        })
+                      }
                       citationCompletionDisposableRef.current?.dispose()
                       citationCompletionDisposableRef.current = monaco.languages.registerCompletionItemProvider('markdown', {
                         triggerCharacters: ['@'],
@@ -839,7 +948,9 @@ export function EditorSurface({
                         setEditorSelectionRangeState(nextRange)
                         onSelectionRangeChange?.(nextRange)
                       })
-                      editor.focus()
+                      if (!isBrowsingBinderByKeyboard()) {
+                        editor.focus()
+                      }
                     }}
                     options={{
                       automaticLayout: true,
@@ -855,10 +966,13 @@ export function EditorSurface({
                       padding: { top: preferences.typewriterMode ? 96 : 18, bottom: 40 },
                       renderLineHighlight: 'none',
                       scrollBeyondLastLine: false,
-                      wordWrap: 'on'
+                      wordWrap: 'on',
+                      // The body font is proportional: 'simple' wraps by an average glyph width and
+                      // breaks lines well before the edge; 'advanced' measures the rendered text.
+                      wrappingStrategy: 'advanced'
                     }}
                     theme={monacoTheme}
-                    value={draftBody}
+                    defaultValue={draftBody}
                   />
                 </div>
               </div>
@@ -866,7 +980,8 @@ export function EditorSurface({
                 aria-hidden={viewMode === 'write'}
                 className={`editor-pane editor-pane--preview${viewMode === 'write' ? ' editor-pane--hidden' : ''}`}
               >
-                <article className="markdown-render" aria-label={t(locale, 'editorViewPreview')} dangerouslySetInnerHTML={{ __html: renderedMarkdown }}></article>
+                {textStylePreviewCss ? <style>{textStylePreviewCss}</style> : null}
+                <article className="markdown-render" aria-label={t(locale, 'editorViewPreview')} dangerouslySetInnerHTML={{ __html: renderedMarkdown }} ref={previewRef}></article>
               </div>
             </div>
 
@@ -878,16 +993,20 @@ export function EditorSurface({
               onClose={() => setIsImageDialogOpen(false)}
               onInsert={(snippet) => {
                 if (!editorRef.current) return
-                replaceEditorSelection(editorRef.current, `${snippet}\n`, 0, snippet.length + 1)
+                // The caret lands after the image, so the next keystroke or image never replaces it.
+                replaceEditorSelection(editorRef.current, `${snippet}\n`, snippet.length + 1, snippet.length + 1)
+                editorRef.current.focus()
               }}
             />
 
             <EditorFooter
               citationLibraryStatus={citationLibraryStatus}
+              currentWordGoal={currentWordGoal ?? undefined}
               locale={locale}
-              preferences={preferences}
+              saveState={saveState}
               sessionWordDelta={sessionWordDelta}
               sessionWordDeltaLabel={sessionWordDeltaLabel}
+              statusMessage={statusMessage}
               wordCount={wordCount}
             />
           </>

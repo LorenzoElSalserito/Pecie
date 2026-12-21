@@ -41,7 +41,7 @@ type FamilyConfig = {
   >
 }
 
-function formatLabel(format: ExportProfile['format']): string {
+export function formatLabel(format: ExportProfile['format']): string {
   switch (format) {
     case 'pdf':
       return 'PDF'
@@ -387,7 +387,7 @@ dd { margin: 0 0 0.4em 1.2em; }
 
 /* ---- Code --------------------------------------------------------------- */
 code, kbd, samp, pre {
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
   font-size: 0.88em;
 }
 
@@ -510,6 +510,25 @@ sup, sub {
 }
 `
 } as const
+
+/**
+ * Which default profile this is, or undefined for one with its own or a changed name. Default profiles are stored with
+ * an Italian name; the interface shows them in the reader's language.
+ */
+export function defaultExportProfileName(
+  profile: Pick<ExportProfile, 'id' | 'label'>
+): { template: ProjectTemplateId; variant: ExportProfile['format'] | 'markdown-pdf' } | undefined {
+  for (const [template, profiles] of Object.entries(defaultExportProfilesByTemplate)) {
+    const known = profiles.find((entry) => entry.id === profile.id && entry.label === profile.label)
+    if (known) {
+      return {
+        template: template as ProjectTemplateId,
+        variant: known.id.endsWith('-markdown-pdf') ? 'markdown-pdf' : known.format
+      }
+    }
+  }
+  return undefined
+}
 
 export function getDefaultExportProfiles(templateId: ProjectTemplateId): ExportProfile[] {
   return defaultExportProfilesByTemplate[templateId]

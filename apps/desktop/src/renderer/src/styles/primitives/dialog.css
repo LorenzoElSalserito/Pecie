@@ -7,9 +7,7 @@
 .dialog-card {
   border: 1px solid var(--pecie-color-borderSubtle);
   border-radius: var(--pecie-radius-xl);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 18%, transparent), transparent 48%),
-    color-mix(in srgb, var(--pecie-color-surface) 94%, transparent);
+  background: var(--pecie-color-surface);
   box-shadow: var(--pecie-shadow-md);
 }
 
@@ -33,20 +31,15 @@
   margin: 0 auto auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 1.45rem;
+  padding: var(--pecie-space-xl);
   animation: dialog-enter var(--pecie-transition-normal) both;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, white 24%, transparent), transparent 46%),
-    linear-gradient(180deg, color-mix(in srgb, var(--pecie-color-surfaceStrong) 18%, transparent), transparent 22%),
-    color-mix(in srgb, var(--pecie-color-surface) 96%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 34%, transparent),
-    0 24px 60px color-mix(in srgb, black 12%, transparent);
+  background: var(--pecie-color-surface);
+  box-shadow: var(--pecie-shadow-lg);
 }
 
 .dialog-card__content {
   display: grid;
-  gap: 1rem;
+  gap: var(--pecie-space-lg);
 }
 
 .dialog-card--compact {
@@ -62,11 +55,11 @@
   display: flex;
   align-items: start;
   justify-content: space-between;
-  gap: 1rem;
+  gap: var(--pecie-space-lg);
 }
 
 .dialog-card__header {
-  margin-bottom: 0.7rem;
+  margin-bottom: var(--pecie-space-md);
   align-items: center;
 }
 
@@ -76,14 +69,17 @@
   flex-shrink: 0;
 }
 
-/* ── Scroll indicator shadows ── */
+/* ── Scroll indicator shadows ──
+ * The shorthand resets background-color, so the card's own surface is the last layer: without it
+ * the dialog turns see-through and only the two fade bands stay painted. */
 .dialog-card {
   background:
     /* top shadow – fades in when scrolled */
     linear-gradient(var(--pecie-color-surface) 30%, transparent) center top,
     linear-gradient(transparent, var(--pecie-color-surface) 70%) center bottom,
     radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--pecie-color-text) 10%, transparent), transparent) center top,
-    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--pecie-color-text) 10%, transparent), transparent) center bottom;
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--pecie-color-text) 10%, transparent), transparent) center bottom,
+    var(--pecie-color-surface);
   background-repeat: no-repeat;
   background-size: 100% 2.5rem, 100% 2.5rem, 100% 0.75rem, 100% 0.75rem;
   background-attachment: local, local, scroll, scroll;
@@ -105,7 +101,7 @@
 .dialog-form,
 .dialog-block {
   display: grid;
-  gap: 1rem;
+  gap: var(--pecie-space-lg);
 }
 
 .dialog-form {
@@ -113,8 +109,8 @@
 }
 
 .dialog-actions {
-  margin-top: 0.5rem;
-  padding-top: 1rem;
+  margin-top: var(--pecie-space-sm);
+  padding-top: var(--pecie-space-lg);
   border-top: 1px solid var(--pecie-color-borderSubtle);
 }
 
@@ -126,20 +122,20 @@
 
 @media (max-width: 900px) {
 .dialog-scrim {
-    padding: 5.25rem 1rem 1rem;
+    padding: 5.25rem var(--pecie-space-lg) var(--pecie-space-lg);
   }
 
 .dialog-card {
     max-height: calc(100vh - 6.5rem);
-    padding: 1rem;
+    padding: var(--pecie-space-lg);
   }
 }
 
 /* Dialog header: icon badge + left-aligned title (was space-between → title drifted right). */
 .dialog-card__header {
   justify-content: flex-start;
-  gap: 0.8rem;
-  padding-bottom: 0.75rem;
+  gap: var(--pecie-space-md);
+  padding-bottom: var(--pecie-space-md);
   border-bottom: 1px solid var(--pecie-color-borderSubtle);
 }
 

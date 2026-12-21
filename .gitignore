@@ -207,3 +207,12 @@ docs/phase-*.md
 apps/desktop/resources/export-runtime/**
 third_party/export-runtime/**
 !third_party/export-runtime/
+
+# Internal design records: local only
+PRODUCT.md
+DESIGN.md
+DESIGN.json
+**/PRODUCT.md
+**/DESIGN.md
+.impeccable/
+**/.impeccable/

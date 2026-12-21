@@ -3,14 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AppBootstrapResponse,
   AppSettings,
-  AttachmentPreviewResponse,
-  AttachmentRecord,
   BinderNode,
+  InspectProjectHealthResponse,
+  OpenProjectResponse,
   SupportedLocale
 } from '@pecie/schemas'
 import { ThemeProvider } from '@pecie/ui'
 
-import { AttachmentPreviewDialog } from './components/AttachmentPreviewDialog'
 import { ExportDialog } from './components/ExportDialog'
 import { GuideCenterDialog } from './components/GuideCenterDialog'
 import { InfoDialog } from './components/InfoDialog'
@@ -19,14 +18,16 @@ import { MonthlySupportDialog } from './components/MonthlySupportDialog'
 import { OnboardingOverlay } from './components/OnboardingOverlay'
 import { OpenProjectDialog } from './components/OpenProjectDialog'
 import { ProjectLibraryDialog } from './components/ProjectLibraryDialog'
+import { RecoveryDialog } from './components/RecoveryDialog'
 import { SettingsDialog } from './components/SettingsDialog'
 import { ShareDialog } from './components/ShareDialog'
 import { SetupWizard } from './components/SetupWizard'
 import { ToastViewport } from './components/ToastViewport'
 import type { GuideCenterSection, LoadedProject, ToastItem, ToastTone } from './components/types'
-import { createToast, logEvent } from './components/utils'
+import { createToast, describeError, logEvent, PROJECT_PROBLEM_KEYS } from './components/utils'
 import { Workspace } from './components/Workspace'
 import { t } from './i18n'
+import { savePendingText } from './hooks/pending-saves'
 import desktopPackage from '../../../package.json'
 
 function AppShell(): React.JSX.Element {
@@ -39,8 +40,6 @@ function AppShell(): React.JSX.Element {
   const [isProjectLibraryOpen, setIsProjectLibraryOpen] = useState(false)
   const [isExportOpen, setIsExportOpen] = useState(false)
   const [isShareOpen, setIsShareOpen] = useState(false)
-  const [previewAttachment, setPreviewAttachment] = useState<AttachmentRecord | null>(null)
-  const [attachmentPreview, setAttachmentPreview] = useState<AttachmentPreviewResponse['preview'] | null>(null)
   const [isGuideCenterOpen, setIsGuideCenterOpen] = useState(false)
   const [guideCenterSection, setGuideCenterSection] = useState<GuideCenterSection>('quick-start')
   const [isInfoOpen, setIsInfoOpen] = useState(false)
@@ -49,13 +48,14 @@ function AppShell(): React.JSX.Element {
   const lastToastRef = useRef<{ message: string; tone: ToastTone; at: number } | null>(null)
   const supportCheckedRef = useRef(false)
   const [isSupportOpen, setIsSupportOpen] = useState(false)
+  const [recoveryTarget, setRecoveryTarget] = useState<{ projectPath: string; health: InspectProjectHealthResponse } | null>(null)
 
   const readyForSupport = Boolean(bootstrap && !bootstrap.firstRun && (
     bootstrap.settings.onboardingCompleted ||
     bootstrap.settings.tutorialProgress.completedTutorialIds.includes('launcher-basics') ||
     bootstrap.settings.tutorialProgress.skippedTutorialIds.includes('launcher-basics')
   )) && activeTutorialId === null && !isSettingsOpen && !isGuideCenterOpen && !isInfoOpen &&
-    !isOpenDialogOpen && !isProjectLibraryOpen && !isExportOpen && !isShareOpen && !previewAttachment
+    !isOpenDialogOpen && !isProjectLibraryOpen && !isExportOpen && !isShareOpen
 
   useEffect(() => {
     if (!readyForSupport || supportCheckedRef.current) return
@@ -96,6 +96,20 @@ function AppShell(): React.JSX.Element {
     document.documentElement.lang = locale
   }, [locale])
 
+  // Closing the window waits for the last words typed. If they cannot be saved it stays open and says so; closing it
+  // again within ten seconds leaves without them.
+  const closeAnywayUntilRef = useRef(0)
+  useEffect(
+    () =>
+      window.pecie.onWindowClosing(async () => {
+        if (Date.now() < closeAnywayUntilRef.current || (await savePendingText())) return true
+        closeAnywayUntilRef.current = Date.now() + 10_000
+        pushToast(t(locale, 'pendingTextNotSavedOnClose'), 'error')
+        return false
+      }),
+    [locale, pushToast]
+  )
+
   const saveSettings = useCallback(
     async (nextSettings: AppSettings) => {
       const response = await window.pecie.invokeSafe('settings:save', { settings: nextSettings })
@@ -127,7 +141,20 @@ function AppShell(): React.JSX.Element {
   const openProject = useCallback(
     async (projectPath: string) => {
       await logEvent('info', 'navigation', 'open-project-request', 'Renderer requested project open.', { projectPath })
-      const openedProject = await window.pecie.invokeSafe('project:open', { projectPath })
+      let openedProject: OpenProjectResponse
+      try {
+        openedProject = await window.pecie.invokeSafe('project:open', { projectPath })
+      } catch {
+        // A damaged project gets the recovery offer; anything else becomes a plain message.
+        const health = await window.pecie.invokeSafe('project:inspectHealth', { projectPath })
+        if (health.status === 'damaged') {
+          setIsOpenDialogOpen(false)
+          setIsProjectLibraryOpen(false)
+          setRecoveryTarget({ projectPath, health })
+          return
+        }
+        throw new Error(t(locale, health.status === 'missing' ? 'projectOpenMissing' : 'projectOpenFailed'))
+      }
       setProject(openedProject)
       setSelectedNode(null)
       setIsOpenDialogOpen(false)
@@ -139,8 +166,38 @@ function AppShell(): React.JSX.Element {
         'info'
       )
     },
-    [loadBootstrap, pushToast]
+    [loadBootstrap, locale, pushToast]
   )
+
+  const recoverProject = useCallback(async () => {
+    if (!recoveryTarget || !settings) return
+    const { projectPath } = recoveryTarget
+    const response = await window.pecie.invokeSafe('project:recover', {
+      projectPath,
+      language: locale,
+      authorProfile: settings.authorProfile,
+      labels: {
+        folderTitle: t(locale, 'recoveryFolderTitle'),
+        reportTitle: t(locale, 'recoveryReportTitle'),
+        reportIntro: t(locale, 'recoveryReportIntro', {
+          date: new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'short' }).format(new Date()),
+          source: projectPath
+        }),
+        problemsHeading: t(locale, 'recoveryReportProblems'),
+        problems: Object.fromEntries(
+          Object.entries(PROJECT_PROBLEM_KEYS).map(([problem, key]) => [problem, t(locale, key)])
+        ) as Record<keyof typeof PROJECT_PROBLEM_KEYS, string>,
+        recoveredHeading: t(locale, 'recoveryReportRecovered'),
+        skippedHeading: t(locale, 'recoveryReportSkipped'),
+        skippedTooLarge: t(locale, 'recoverySkippedTooLarge'),
+        skippedUnreadable: t(locale, 'recoverySkippedUnreadable'),
+        none: t(locale, 'recoveryNone')
+      }
+    })
+    setRecoveryTarget(null)
+    await openProject(response.projectPath)
+    pushToast(t(locale, 'toastProjectRecovered', { count: String(response.recoveredFiles.length) }))
+  }, [locale, openProject, pushToast, recoveryTarget, settings])
 
   const archiveProject = useCallback(
     async (projectPath: string) => {
@@ -204,16 +261,6 @@ function AppShell(): React.JSX.Element {
     >
       <>
         <ToastViewport dismissLabel={t(locale, 'dismissToast')} onDismiss={dismissToast} toasts={toasts} />
-        <AttachmentPreviewDialog
-          attachment={previewAttachment}
-          locale={locale}
-          onClose={() => {
-            setPreviewAttachment(null)
-            setAttachmentPreview(null)
-          }}
-          open={Boolean(previewAttachment)}
-          preview={attachmentPreview}
-        />
         <GuideCenterDialog
           initialSection={guideCenterSection}
           locale={locale}
@@ -272,6 +319,7 @@ function AppShell(): React.JSX.Element {
               onBackToProjects={() => {
                 void logEvent('info', 'navigation', 'back-to-projects', 'Returned to project home.')
                 setProject(null)
+                void loadBootstrap()
               }}
               onManageProjects={() => setIsProjectLibraryOpen(true)}
               onManualDocumentSaved={() => pushToast(t(locale, 'toastDocumentSaved'))}
@@ -280,31 +328,11 @@ function AppShell(): React.JSX.Element {
               onOpenExport={() => setIsExportOpen(true)}
               onOpenShare={() => setIsShareOpen(true)}
               onOpenGuide={() => {
-                setGuideCenterSection('markdown-guide')
+                setGuideCenterSection('manual')
                 setIsGuideCenterOpen(true)
               }}
               onOpenProject={() => setIsOpenDialogOpen(true)}
               onOpenSettings={() => setIsSettingsOpen(true)}
-              onPreviewAttachment={(attachment) => {
-                if (!attachment) {
-                  setPreviewAttachment(null)
-                  setAttachmentPreview(null)
-                  return
-                }
-                setPreviewAttachment(attachment)
-                setAttachmentPreview(null)
-                void window.pecie
-                  .invokeSafe('attachment:preview', {
-                    projectPath: project.projectPath,
-                    relativePath: attachment.relativePath
-                  })
-                  .then((response) => setAttachmentPreview(response.preview))
-                  .catch(() => {
-                    setAttachmentPreview({
-                      kind: 'unsupported'
-                    })
-                  })
-              }}
               onProjectChange={setProject}
               onUpdateAppSettings={updateSettingsSilently}
               onSelectionChange={setSelectedNode}
@@ -314,6 +342,11 @@ function AppShell(): React.JSX.Element {
             <Launcher
               appVersion={desktopPackage.version}
               quickResume={bootstrap.quickResume}
+              recentProjects={bootstrap.recentProjects}
+              onForgetRecentProject={async (projectPath) => {
+                await updateSettingsSilently({ ...settings, recentProjectPaths: settings.recentProjectPaths.filter((entry) => entry !== projectPath) })
+                await loadBootstrap()
+              }}
               onOpenGuide={() => {
                 setGuideCenterSection('quick-start')
                 setIsGuideCenterOpen(true)
@@ -321,7 +354,9 @@ function AppShell(): React.JSX.Element {
               onOpenInfo={() => setIsInfoOpen(true)}
               onOpenProjectDialog={() => setIsOpenDialogOpen(true)}
               onOpenProjectLibrary={() => setIsProjectLibraryOpen(true)}
-              onOpenRecentProject={openProject}
+              onOpenRecentProject={(projectPath) =>
+                openProject(projectPath).catch((error: unknown) => pushToast(describeError(locale, error, 'projectOpenFailed'), 'error'))
+              }
               onOpenSettings={() => setIsSettingsOpen(true)}
               onProjectCreated={(createdProject) => {
                 void logEvent('info', 'project', 'project-created-ui', 'Project created from launcher.', {
@@ -339,6 +374,7 @@ function AppShell(): React.JSX.Element {
 
         <SettingsDialog
           appDataDirectory={bootstrap.defaults.appDataDirectory}
+          currentProjectKind={project?.project.documentKind}
           currentProjectPath={project?.projectPath}
           onClose={() => {
             setSettingsPreview(null)
@@ -354,6 +390,14 @@ function AppShell(): React.JSX.Element {
           onSave={saveSettings}
           open={isSettingsOpen}
           settings={settings}
+        />
+
+        <RecoveryDialog
+          health={recoveryTarget?.health ?? null}
+          locale={locale}
+          onClose={() => setRecoveryTarget(null)}
+          onRecover={recoverProject}
+          projectPath={recoveryTarget?.projectPath ?? null}
         />
 
         <OpenProjectDialog
