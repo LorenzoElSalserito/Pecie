@@ -52,7 +52,7 @@ async function install(structures: Record<string, unknown>[], profile: Record<st
       compatibility: { pecie: '>=0.2.21' },
       textStyles: [{ id: 'kicker', name: 'Kicker', kind: 'paragraph' }]
     },
-    new Map([
+    new Map<string, { kind: 'export-profile' | 'binder-starter'; bytes: Uint8Array }>([
       ['profiles/news.json', { kind: 'export-profile' as const, bytes: json({ ...base, id: 'news-html', label: 'News', ...profile }) }],
       ...structures.map(
         (entry, index) => [`structures/${index}.json`, { kind: 'binder-starter' as const, bytes: json(entry) }] as const
