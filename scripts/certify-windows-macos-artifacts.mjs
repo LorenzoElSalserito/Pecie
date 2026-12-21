@@ -66,11 +66,12 @@ export async function findDiskImage(buildRoot = path.join(repoRoot, 'build/deskt
 }
 
 /**
- * Silent, per-user install into `installDirectory`. NSIS reads the folder from `/D=`, which must come last
- * and stay unquoted even when the path has spaces, so the arguments are passed verbatim.
+ * Silent, per-user install into `installDirectory`. The installer reads the folder back from `/D=` with a
+ * parser that splits the command line at spaces unless the value is quoted, so the value goes in quotes and
+ * the arguments are passed verbatim; `/D=` comes last, as NSIS expects.
  */
 export function nsisInstallArguments(installDirectory) {
-  return ['/S', '/currentuser', `/D=${installDirectory}`]
+  return ['/S', '/currentuser', `/D="${installDirectory}"`]
 }
 
 /** Where the executable and the resources folder are inside the installed app or the app bundle. */
@@ -148,10 +149,23 @@ async function installWindows(installer, workDirectory) {
       else reject(new Error(`the installer exited with ${code}`))
     })
   })
-  if (!(await exists(appLayout('win32', appRoot).executable))) {
-    throw new Error(`the installer reported success, but ${appRoot} has no pecie.exe`)
+  // Give the installer a little time in case it finishes the copy in a child process.
+  const deadline = Date.now() + 60_000
+  while (Date.now() < deadline) {
+    if (await exists(appLayout('win32', appRoot).executable)) return appRoot
+    await sleep(1000)
   }
-  return appRoot
+  const elsewhere = [
+    appRoot.slice(0, appRoot.indexOf(' ')),
+    path.join(process.env.LOCALAPPDATA ?? path.join(homedir(), 'AppData/Local'), 'Programs', 'pecie')
+  ]
+  const found = []
+  for (const candidate of elsewhere) {
+    if (await exists(appLayout('win32', candidate).executable)) found.push(candidate)
+  }
+  throw new Error(
+    `the installer reported success, but ${appRoot} has no pecie.exe` + (found.length ? `; the app went to ${found.join(' and ')}` : '')
+  )
 }
 
 async function extractMac(diskImage, workDirectory) {
