@@ -38,7 +38,7 @@ async function launch(f: Awaited<ReturnType<typeof seed>>) {
   let page: Page | undefined
   for (let attempt = 0; attempt < 60 && !page; attempt++) {
     page = (await app.windows()).find((window) => !window.url().startsWith('data:text/html'))
-    if (!page) await new Promise((resolve) => setTimeout(resolve, 100))
+    if (!page) await new Promise((resolve) => setTimeout(resolve, 500))
   }
   if (!page) throw new Error('Main renderer window did not appear.')
   await page.waitForLoadState('domcontentloaded')

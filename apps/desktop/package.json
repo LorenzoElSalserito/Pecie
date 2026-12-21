@@ -33,9 +33,9 @@
     "make:linux:appimage": "npm run prepare:runtime-links && npm run build && npm --prefix ../.. run rebuild:native:desktop && electron-builder --config electron-builder.linux.json --linux AppImage",
     "make:linux:rpm": "node ../../scripts/build-rpm.mjs",
     "make:linux:release": "npm run make:linux:deb && npm run make:linux:rpm && npm run make:linux:appimage && node ../../scripts/certify-linux-artifacts.mjs",
-    "make:win": "npm run prepare:runtime-links && npm run build && electron-builder --config electron-builder.win.json --win nsis",
+    "make:win": "npm run prepare:runtime-links && npm run build && electron-builder --config electron-builder.win.json --win nsis && node ../../scripts/certify-windows-macos-artifacts.mjs",
     "make:mac": "npm run package && node ../../scripts/run-desktop-forge.mjs make --platform darwin",
-    "make:mac:dmg": "npm run package && node ../../scripts/run-desktop-forge.mjs make --platform darwin --targets @electron-forge/maker-dmg",
+    "make:mac:dmg": "npm run package && node ../../scripts/run-desktop-forge.mjs make --platform darwin --targets @electron-forge/maker-dmg && node ../../scripts/certify-windows-macos-artifacts.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:unit": "vitest run --passWithNoTests"
   },

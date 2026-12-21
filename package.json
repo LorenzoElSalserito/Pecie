@@ -13,7 +13,7 @@
     "version:bump": "node scripts/version-bump.mjs",
     "version:show": "node scripts/version-bump.mjs --no-bump --dry-run",
     "verify:packaging": "node scripts/verify-packaging.mjs",
-    "test:packaging": "node --test test/release-packaging.test.mjs test/pandoc-runtime.test.mjs test/linux-artifact-certification.test.mjs",
+    "test:packaging": "node --test test/release-packaging.test.mjs test/pandoc-runtime.test.mjs test/linux-artifact-certification.test.mjs test/windows-macos-artifact-certification.test.mjs",
     "certify:linux": "node scripts/certify-linux-artifacts.mjs",
     "generate:types": "node ./scripts/generate-types.mjs",
     "rebuild:native": "node ./scripts/rebuild-native.mjs",
