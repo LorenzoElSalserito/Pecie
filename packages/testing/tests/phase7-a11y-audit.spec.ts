@@ -147,6 +147,7 @@ test.describe('FASE 6 accessibility audit (axe-core)', () => {
     const summary = Object.fromEntries(
       Object.entries(results).map(([state, violations]) => [state, violations.map((violation) => `${violation.impact}: ${violation.id} (${violation.nodes.length} nodes)`)])
     )
+    await mkdir(path.dirname(reportPath), { recursive: true })
     await writeFile(reportPath, JSON.stringify({ generatedAt: new Date().toISOString(), summary, results }, null, 2))
 
     const blocking = Object.entries(results).flatMap(([state, violations]) =>

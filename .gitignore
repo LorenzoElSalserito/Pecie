@@ -176,11 +176,6 @@ PLAN.md
 UI.md
 *PRD*.md
 docs/*
-!docs/a11y/
-docs/a11y/*
-!docs/a11y/audit/
-docs/a11y/audit/*
-!docs/a11y/audit/audit-matrix.md
 docs/*closure-report.md
 docs/phase-*.md
 

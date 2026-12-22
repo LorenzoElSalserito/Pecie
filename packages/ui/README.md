@@ -44,7 +44,7 @@ I glifi sono un sottoinsieme di Bootstrap Icons (MIT) incorporato come path SVG 
 
 ## Componenti
 
-Indice e documenti in [`docs/README.md`](docs/README.md): `Button`, `IconButton`, `Icon`, `Dialog`, `TextField`, `TextArea`, `Select`, `Checkbox`, `RadioGroup`, `SearchInput`, `Chip`, `ToggleChip`, `SegmentedControl`, `Tabs`, `Tooltip`, `Banner`, `Progress`, `ToastViewport`, `Card`, `EmptyState`. Ogni componente entra con documentazione, keyboard spec, stati (default, hover, focus, active, disabled, error, loading), note a11y e test (PRD, Appendice E.3).
+Indice e documenti in [`docs/README.md`](docs/README.md): `Button`, `IconButton`, `Icon`, `Dialog`, `TextField`, `TextArea`, `Select`, `Checkbox`, `RadioGroup`, `SearchInput`, `Chip`, `ToggleChip`, `SegmentedControl`, `Tabs`, `Tooltip`, `Banner`, `Progress`, `ToastViewport`, `Card`, `EmptyState`. Ogni componente entra con documentazione, keyboard spec, stati (default, hover, focus, active, disabled, error, loading), note a11y e test.
 
 ## Fogli di stile
 

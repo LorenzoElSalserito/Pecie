@@ -10,15 +10,6 @@ async function readRepoFile(relativePath: string): Promise<string> {
 }
 
 describe('desktop accessibility regressions', () => {
-  it('keeps the versioned accessibility audit matrix in the repository', async () => {
-    const auditMatrix = await readRepoFile('docs/a11y/audit/audit-matrix.md')
-
-    expect(auditMatrix).toContain('Pecie Accessibility Audit Matrix')
-    expect(auditMatrix).toContain('Dialog')
-    expect(auditMatrix).toContain('Tablist')
-    expect(auditMatrix).toContain('Manual Pass Queue')
-  })
-
   it('keeps workspace and editor tablists on a single tab stop through the design-system primitives', async () => {
     const workspaceHeader = await readRepoFile('apps/desktop/src/renderer/src/components/WorkspaceHeader.tsx')
     const editorSurface = await readRepoFile('apps/desktop/src/renderer/src/components/editor/EditorStatusBar.tsx')

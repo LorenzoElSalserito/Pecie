@@ -20,4 +20,4 @@
 | Card | [card.md](card.md) |
 | EmptyState | [empty-state.md](empty-state.md) |
 
-Regola (PRD, Appendice E.3): nessun componente senza documento, keyboard spec, stati, note a11y e test. I componenti del PRD non ancora presenti (Combobox, TreeView, ListBox, Drawer, Table, DiffBlock, TimelineItem, ErrorState, CommandPalette) restano markup applicativo e sono il backlog delle fasi successive.
+Regola: nessun componente senza documento, keyboard spec, stati, note a11y e test. I componenti non ancora presenti (Combobox, TreeView, ListBox, Drawer, Table, DiffBlock, TimelineItem, ErrorState, CommandPalette) restano markup applicativo.
