@@ -6,7 +6,8 @@
 // disabled. Checks:
 //   - the version inside app.asar, and on macOS the bundle's Info.plist, match apps/desktop/package.json
 //   - the bundled export runtimes match the checksums in their manifest and convert Markdown to PDF
-//     (pandoc + WeasyPrint); the bundled fonts are there
+//     (pandoc + WeasyPrint); on macOS no library of the WeasyPrint sidecar loads from outside the bundle;
+//     the bundled fonts are there
 //   - the Electron runtime starts in Node mode, loads the native SQLite module and enforces the Node
 //     permission model the plugin host depends on
 //   - the app itself starts and its renderer reaches the settings bootstrap
@@ -26,6 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 import { permissionFlag } from './certify-linux-artifacts.mjs'
+import { assertNoUnresolvedSharedObjects } from './lib/export-runtime-integrity.mjs'
 
 const execFileAsync = promisify(execFile)
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -215,6 +217,8 @@ export async function checkExportRuntime(layout, homeDirectory) {
     if (digest !== entry.checksumSha256 || info.size !== entry.byteSize) throw new Error(`${id} does not match its manifest checksum`)
     executables[id] = file
   }
+  // macOS: no library of the WeasyPrint sidecar may load from Homebrew or elsewhere outside the bundle.
+  await assertNoUnresolvedSharedObjects(path.dirname(executables.weasyprint), [], 'artifact')
 
   const { stdout: pandocVersion } = await run(executables.pandoc, ['--version'], homeDirectory)
   if (!pandocVersion.startsWith(`pandoc ${capabilities.get('pandoc').version}`)) {

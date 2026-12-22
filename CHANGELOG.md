@@ -13,6 +13,7 @@ All notable changes to Pecie are documented in this file, following
 - In LaTeX exports, a paragraph style with a background keeps it. Before, light text on a dark background became invisible. Words with a background are printed in the color of the text around them.
 - Titles and names with characters such as `<` or `*` appear in the first pages of a project, and in new pages, as you typed them.
 - The preview shown when you add a page is in the language of the project, and matches the page that is created. Before, it was always in Italian.
+- On Windows and macOS, PDF exports that do not use LaTeX work without installing anything. Before, the PDF engine they need was missing from the Windows and macOS packages, and these exports failed.
 
 ## [0.2.22] - 2026-12-21
 

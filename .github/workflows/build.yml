@@ -63,7 +63,8 @@ jobs:
             artifact_paths: build/desktop/windows/*.exe
           - os: macos-latest
             artifact_name: macos
-            setup_script: ''
+            # Libraries the WeasyPrint sidecar is built with; they are bundled into it.
+            setup_script: 'brew install pango'
             artifact_paths: |
               build/desktop/forge/make/**/*.dmg
     runs-on: ${{ matrix.os }}

@@ -46,23 +46,34 @@
     }
   },
   "weasyprint": {
+    "version": "68.1",
     "strategy": "bundled-sidecar",
     "requiredForOfficialRelease": true,
     "requiredForProfiles": ["pdf-markdown-pure"],
     "targets": {
       "linux-x64": {
+        "builder": "pyinstaller",
         "vendorBinaryRelativePath": "linux-x64/weasyprint/bin/weasyprint"
       },
       "linux-arm64": {
+        "builder": "pyinstaller",
         "vendorBinaryRelativePath": "linux-arm64/weasyprint/bin/weasyprint"
       },
       "win32-x64": {
+        "builder": "release-asset",
+        "releaseBaseUrl": "https://github.com/Kozea/WeasyPrint/releases/download/v68.1",
+        "assetName": "weasyprint-windows.zip",
+        "sha256": "848e286b59c3fecac9829803fbbd7fc35d3ddf4dd38ce363bc6c3cee41c356e4",
+        "archiveType": "zip",
+        "archiveBinaryRelativePath": "dist/weasyprint.exe",
         "vendorBinaryRelativePath": "win32-x64/weasyprint/weasyprint.exe"
       },
       "darwin-x64": {
+        "builder": "pyinstaller",
         "vendorBinaryRelativePath": "darwin-x64/weasyprint/bin/weasyprint"
       },
       "darwin-arm64": {
+        "builder": "pyinstaller",
         "vendorBinaryRelativePath": "darwin-arm64/weasyprint/bin/weasyprint"
       }
     },

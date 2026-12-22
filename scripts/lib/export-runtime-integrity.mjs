@@ -74,12 +74,74 @@ async function isElfFile(filePath) {
   }
 }
 
+// Mach-O magic numbers, both byte orders, thin and universal binaries.
+const machOMagics = new Set([0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca])
+
+async function isMachOFile(filePath) {
+  const stats = await lstat(filePath)
+  if (!stats.isFile() || stats.size < 4) {
+    return false
+  }
+
+  const handle = await open(filePath, 'r')
+  try {
+    const header = Buffer.alloc(4)
+    await handle.read(header, 0, 4, 0)
+    return machOMagics.has(header.readUInt32BE(0))
+  } finally {
+    await handle.close()
+  }
+}
+
+/**
+ * Libraries a Mach-O binary loads from outside its bundle and outside the system, read from `otool -L`
+ * output. `installName` is the binary's own identity (`otool -D`), which is not a dependency.
+ */
+export function externalDylibReferences(otoolOutput, installName = '') {
+  return otoolOutput
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.endsWith(':'))
+    .map((line) => line.replace(/\s+\(compatibility version.*$/, ''))
+    .filter((reference) => reference !== installName)
+    .filter((reference) => reference.startsWith('/') && !reference.startsWith('/usr/lib/') && !reference.startsWith('/System/'))
+}
+
+/** macOS: reports every Mach-O file under `root` that still loads a library from Homebrew or elsewhere outside the bundle. */
+async function findExternalDylibReferences(root) {
+  const entries = await walk(root)
+  const unresolved = []
+
+  for (const entry of entries) {
+    if (entry.kind !== 'file' || !(await isMachOFile(entry.path))) {
+      continue
+    }
+
+    const [{ stdout: dependencies }, { stdout: identity }] = await Promise.all([
+      execFileAsync('/usr/bin/otool', ['-L', entry.path], { maxBuffer: 8 * 1024 * 1024 }),
+      execFileAsync('/usr/bin/otool', ['-D', entry.path], { maxBuffer: 1024 * 1024 })
+    ])
+    const installName = identity.split('\n').map((line) => line.trim()).find((line) => line && !line.endsWith(':')) ?? ''
+    const external = externalDylibReferences(dependencies, installName)
+    if (external.length > 0) {
+      unresolved.push({ path: entry.path, missing: [...new Set(external)] })
+    }
+  }
+
+  return unresolved
+}
+
 /**
  * Resolves every ELF binary under `root` the way the sidecar loads them at runtime
  * (PyInstaller exports the bundle directories through LD_LIBRARY_PATH) and reports
- * shared objects the dynamic loader cannot find.
+ * shared objects the dynamic loader cannot find. On macOS it reports instead the Mach-O
+ * files that load a library from outside the bundle and the system.
  */
 export async function findUnresolvedSharedObjects(root, libraryDirectories) {
+  if (process.platform === 'darwin') {
+    return findExternalDylibReferences(root)
+  }
+
   if (process.platform !== 'linux') {
     return []
   }
