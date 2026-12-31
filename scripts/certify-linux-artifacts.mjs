@@ -156,7 +156,7 @@ async function unpack(artifact, workDirectory) {
   } else if (artifact.kind === 'rpm') {
     await new Promise((resolve, reject) => {
       const rpm2cpio = spawn('rpm2cpio', [artifact.file], { stdio: ['ignore', 'pipe', 'inherit'] })
-      const cpio = spawn('cpio', ['-idm', '--quiet', '--no-absolute-filenames'], { cwd: target, stdio: ['pipe', 'ignore', 'inherit'] })
+      const cpio = spawn('cpio', ['-idm', '--quiet'], { cwd: target, stdio: ['pipe', 'ignore', 'inherit'] })
       rpm2cpio.stdout.pipe(cpio.stdin)
       rpm2cpio.on('error', reject)
       cpio.on('error', reject)

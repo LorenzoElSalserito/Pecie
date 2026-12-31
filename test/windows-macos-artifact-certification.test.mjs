@@ -35,11 +35,11 @@ test('the disk image is named for the version and the processor type', () => {
   assert.equal(dmg.config.name, undefined, 'a fixed name would drop the version and the processor type from the file name')
 })
 
-test('the silent install puts the quoted install folder last', () => {
+test('the silent install puts the install folder last, without quotes', () => {
   const args = nsisInstallArguments('C:\\Temp\\Pecie relocated\\pecie')
   assert.equal(args[0], '/S')
   assert.ok(args.includes('/currentuser'))
-  assert.equal(args.at(-1), '/D="C:\\Temp\\Pecie relocated\\pecie"')
+  assert.equal(args.at(-1), '/D=C:\\Temp\\Pecie relocated\\pecie')
 })
 
 test('checked processes see no host PATH in any spelling', () => {

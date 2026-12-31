@@ -58,12 +58,11 @@ export function expectedDiskImage(version, arch, buildRoot = path.join(repoRoot,
 }
 
 /**
- * Silent, per-user install into `installDirectory`. The installer reads the folder back from `/D=` with a
- * parser that splits the command line at spaces unless the value is quoted, so the value goes in quotes and
- * the arguments are passed verbatim; `/D=` comes last, as NSIS expects.
+ * Silent, per-user install into `installDirectory`. The installer takes everything after `/D=` as the folder,
+ * spaces and quotes included, so `/D=` comes last, without quotes, and the arguments are passed verbatim.
  */
 export function nsisInstallArguments(installDirectory) {
-  return ['/S', '/currentuser', `/D="${installDirectory}"`]
+  return ['/S', '/currentuser', `/D=${installDirectory}`]
 }
 
 /** Where the executable and the resources folder are inside the installed app or the app bundle. */
