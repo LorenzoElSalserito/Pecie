@@ -82,7 +82,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      # Windows takes the ready-made SQLite module: this release has one for Electron, none for this Node.
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export npm_config_runtime=electron
+            export npm_config_target="$(node -p "require('./package-lock.json').packages['node_modules/electron'].version")"
+          fi
+          npm ci
       - run: npm run generate:types
       - run: npm run verify:packaging
       - if: matrix.setup_script != ''
