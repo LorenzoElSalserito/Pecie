@@ -1,32 +1,18 @@
 {
   "appId": "com.pecie.desktop",
   "productName": "pecie",
+  "toolsets": {
+    "appimage": "1.0.3"
+  },
   "directories": {
     "output": "../../build/desktop/appimage",
     "buildResources": "src/renderer/src/asset"
-  },
-  "files": [
-    "out/**/*",
-    "package.json"
-  ],
-  "extraResources": [
-    {
-      "from": "resources/export-runtime",
-      "to": "export-runtime"
-    },
-    {
-      "from": "src/renderer/src/asset/fonts",
-      "to": "fonts"
-    }
-  ],
-  "extraMetadata": {
-    "main": "out/main/index.js"
   },
   "linux": {
     "artifactName": "pecie-${version}-${arch}.${ext}",
     "category": "Office",
     "executableName": "pecie",
-    "icon": "Icon.png",
+    "icon": "linux-icons",
     "target": [
       {
         "target": "AppImage",
@@ -34,6 +20,14 @@
           "x64"
         ]
       }
-    ]
+    ],
+    "syncDesktopName": true,
+    "desktop": {
+      "entry": {
+        "Name": "Pecie",
+        "Comment": "Plan, write and export long documents",
+        "Categories": "Office;WordProcessor;"
+      }
+    }
   }
 }

@@ -16,11 +16,11 @@
 }
 
 .binder-actions--secondary {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .binder-actions--collapsed {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(2rem, 1fr);
 }
 
 .binder-tree__item {
@@ -91,6 +91,7 @@
 }
 
 .binder-tree__item--collapsed {
+  min-width: 2rem;
   grid-template-columns: 1fr;
   justify-items: center;
   padding-inline: 0;
@@ -214,7 +215,7 @@
 /* Binder node actions: icon-only controls with tooltips (labels stay for assistive tech). */
 .binder-actions--icons .pecie-btn {
   min-height: 2.35rem;
-  padding-inline: var(--pecie-space-sm);
+  padding-inline: 0;
   font-size: 1.05rem;
 }
 

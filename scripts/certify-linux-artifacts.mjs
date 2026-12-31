@@ -9,6 +9,8 @@
 //   - the Electron runtime starts in Node mode, loads the native SQLite module and enforces the Node
 //     permission model the plugin host depends on
 //   - the app itself starts under a virtual display and its renderer reaches the settings bootstrap
+//   - the server for AI assistants answers from the shipped runtime
+//   - the package follows the rules of Debian, Ubuntu, Fedora and Red Hat (lib/linux-package-rules.mjs)
 //
 // Usage: node scripts/certify-linux-artifacts.mjs [--skip-gui]
 // Artifacts are unpacked one at a time under TMPDIR and removed right after their checks.
@@ -23,7 +25,9 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
+import { copyServerCode, smokeAssistantServer } from './lib/assistant-server-smoke.mjs'
 import { assertNoUnresolvedSharedObjects } from './lib/export-runtime-integrity.mjs'
+import { packageProblems } from './lib/linux-package-rules.mjs'
 
 const execFileAsync = promisify(execFile)
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -124,14 +128,23 @@ class Runner {
     return this.sandbox ? SANDBOX_HOME : this.homeDirectory
   }
 
-  /** Runs `file` with the host PATH disabled, inside the sandbox when there is one. */
-  async run(file, args, extraEnv = {}, timeout = 120_000) {
+  /** How to run `file` with the host PATH disabled, inside the sandbox when there is one. */
+  command(file, args, extraEnv = {}) {
     if (this.sandbox) {
       const envArgs = Object.entries(extraEnv).flatMap(([key, value]) => ['--setenv', key, value])
-      return execFileAsync('bwrap', [...this.sandbox, ...envArgs, file, ...args], { timeout, maxBuffer: 16 * 1024 * 1024 })
+      return ['bwrap', [...this.sandbox, ...envArgs, file, ...args], {}]
     }
-    const env = { PATH: DISABLED_PATH, HOME: this.homeDirectory, LC_ALL: 'C', ...extraEnv }
-    return execFileAsync(file, args, { env, cwd: this.homeDirectory, timeout, maxBuffer: 16 * 1024 * 1024 })
+    return [file, args, { env: { PATH: DISABLED_PATH, HOME: this.homeDirectory, LC_ALL: 'C', ...extraEnv }, cwd: this.homeDirectory }]
+  }
+
+  async run(file, args, extraEnv = {}, timeout = 120_000) {
+    const [command, commandArgs, options] = this.command(file, args, extraEnv)
+    return execFileAsync(command, commandArgs, { ...options, timeout, maxBuffer: 16 * 1024 * 1024 })
+  }
+
+  start(file, args, extraEnv = {}) {
+    const [command, commandArgs, options] = this.command(file, args, extraEnv)
+    return spawn(command, commandArgs, { ...options, stdio: 'pipe' })
   }
 }
 
@@ -308,6 +321,25 @@ async function checkGuiLaunch(runner) {
   }
 }
 
+/** The server the app offers to AI assistants. Starting the app installs it; without that check it is copied the same way. */
+async function checkAssistantServer(runner, version) {
+  if (!(await exists(path.join(runner.homeDirectory, '.pecie/mcp/pecie-mcp.cjs')))) {
+    const copy = copyServerCode(runner.appPath('resources/app.asar'), path.join(runner.home, '.pecie/mcp/pecie-mcp.cjs'))
+    await runner.run(runner.appPath(EXECUTABLE), ['-e', copy], { ELECTRON_RUN_AS_NODE: '1' })
+  }
+  let start = (args, env) => runner.start(runner.appPath(EXECUTABLE), args, env)
+  if (await exists(path.join(runner.appRoot, 'AppRun'))) {
+    // Through the launcher of the AppImage, as on a system that limits user namespaces (Ubuntu 24.04 and later):
+    // there it adds a flag for the app that the server must not take for its own.
+    const denied = path.join(runner.homeDirectory, 'denied')
+    await mkdir(denied)
+    await writeFile(path.join(denied, 'unshare'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    const PATH = `${path.join(runner.home, 'denied')}:/usr/bin:/bin`
+    start = (args, env) => runner.start(runner.appPath('AppRun'), [...args, '--no-sandbox'], { ...env, PATH })
+  }
+  return smokeAssistantServer({ homeDirectory: runner.homeDirectory, seenHome: runner.home, version, start })
+}
+
 async function certify(artifact, context) {
   const workDirectory = await mkdtemp(path.join(tmpdir(), `pecie-cert-${artifact.kind}-`))
   const results = []
@@ -321,6 +353,10 @@ async function certify(artifact, context) {
     results.push(await checkExportRuntime(runner))
     results.push(await checkElectronRuntime(runner, context.version, context.electronVersion))
     if (!context.skipGui) results.push(await checkGuiLaunch(runner))
+    results.push(await checkAssistantServer(runner, context.version))
+    const problems = await packageProblems({ ...artifact, root: path.join(workDirectory, 'root'), appRoot, version: context.version })
+    if (problems.length > 0) throw new Error(`rules of the distributions:\n  - ${problems.join('\n  - ')}`)
+    results.push('libraries, licence, menu entry, software centre card and icons follow the rules of the distributions')
     return results
   } finally {
     await rm(workDirectory, { recursive: true, force: true })

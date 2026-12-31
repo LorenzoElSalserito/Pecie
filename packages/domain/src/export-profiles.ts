@@ -533,3 +533,9 @@ export function defaultExportProfileName(
 export function getDefaultExportProfiles(templateId: ProjectTemplateId): ExportProfile[] {
   return defaultExportProfilesByTemplate[templateId]
 }
+
+/** Extension of the file each export format writes. */
+export function exportFileExtension(format: string): string {
+  if (format === 'latex') return 'tex'
+  return format === 'jats' || format === 'tei' ? 'xml' : format
+}

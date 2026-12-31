@@ -2,6 +2,7 @@ import type { SupportedLocale } from '@pecie/schemas'
 
 import { t } from '../../i18n'
 import type { CitationLibraryStatus } from './types'
+import { wordCountText } from '../utils'
 
 export type EditorFooterProps = {
   locale: SupportedLocale
@@ -35,7 +36,7 @@ export function EditorFooter({
       <span>
         {currentWordGoal
           ? t(locale, 'wordGoalProgress', { current: String(wordCount), goal: String(currentWordGoal) })
-          : `${wordCount} ${t(locale, 'wordCount').toLowerCase()}`}
+          : wordCountText(locale, wordCount)}
       </span>
       <span className="editor-footer__divider" aria-hidden="true"></span>
       <span className={`editor-footer__session${sessionWordDelta > 0 ? ' editor-footer__session--positive' : sessionWordDelta < 0 ? ' editor-footer__session--negative' : ''}`}>

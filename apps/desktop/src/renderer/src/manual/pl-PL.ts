@@ -540,6 +540,24 @@ export const manualPlPL: ManualContent = {
         'Jeśli pliki zainstalowanej wtyczki się zmienią, Pecie nie uruchamia jej, dopóki nie zainstalujesz jej ponownie.'
       ]
     },
+    aiAssistants: {
+      title: 'Asystenci AI',
+      summary:
+        'Asystent taki jak Claude czy Codex może pracować nad projektem przez MCP, jeśli tego chcesz. Wszystko jest wyłączone, dopóki nie włączysz projektu.',
+      steps: [
+        'Otwórz {ui.settings} i wybierz {ui.assistantsTitle}.',
+        'Obok projektu wybierz {ui.assistantsRead} albo {ui.assistantsWrite}.',
+        'W części {ui.assistantsConnect} wybierz swojego asystenta i skopiuj tekst. Dla Claude Code uruchom go w terminalu; dla innych dodaj go do ich pliku konfiguracji i uruchom je ponownie.',
+        'Zapytaj asystenta o coś w projekcie, na przykład które strony wymagają jeszcze sprawdzenia.'
+      ],
+      tips: [
+        'Wszystko dzieje się na tym komputerze: Pecie nie otwiera żadnego połączenia. To asystent uruchamia serwer Pecie, nawet gdy Pecie jest zamknięte. To, co czyta, jest wysyłane do firmy, która go prowadzi.',
+        'Z opcją {ui.assistantsWrite} może dodawać strony, zmieniać ich tekst i szczegóły, tworzyć kamienie milowe i eksportować z profilami projektu. Nie może niczego usunąć ani przenieść, ani zastąpić wyeksportowanego pliku.',
+        '{ui.timelineTitle} przechowuje wersję sprzed jego pierwszej zmiany i wersję po każdej zmianie tekstu, więc możesz je porównać i wrócić.',
+        'Jeśli zmieni stronę, którą właśnie piszesz, Twój tekst zostaje; jego wersję pokazuje {ui.timelineTitle}.',
+        'Wybierz {ui.assistantsOff}, a asystent od razu straci dostęp.'
+      ]
+    },
     templatePacks: {
       title: 'Pakiety szablonów',
       summary:

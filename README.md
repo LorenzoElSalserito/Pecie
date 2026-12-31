@@ -10,7 +10,7 @@ It brings writing, structure, research material, citations, visual blocks, proje
 
 Run `npm run dist` from the repository root to build for the current operating system: DEB, RPM and AppImage on Linux, an EXE installer on Windows, or a DMG on macOS. The existing versioning step still applies; set `PECIE_NO_BUMP=1` to keep the current version.
 
-On Debian/Ubuntu, install the packaging tools `fakeroot`, `alien`, `rpm`, and `binutils` first. RPM conversion uses root-owned files, a temporary RPM database, and dependency filters for bundled libraries.
+On Debian/Ubuntu, install the packaging tools `fakeroot`, `alien`, `rpm`, `cpio`, `binutils`, `appstream`, and `desktop-file-utils` first. RPM conversion uses root-owned files, a temporary RPM database, and dependency filters for bundled libraries.
 
 To convert an existing Debian package without rebuilding the app or changing its version:
 
@@ -186,9 +186,18 @@ Pecie includes advanced controls for users who want deeper visibility into the l
 
 Plugin support is local-first: Pecie does not install remote plugins automatically, and plugins do not receive unrestricted filesystem access.
 
+### AI Assistants
+
+An AI assistant on your computer, such as Claude or Codex, can work on a project through the [Model Context Protocol](https://modelcontextprotocol.io/). It is off until you turn a project on in Settings > AI assistants, one project at a time:
+
+- **Read**: list the pages, read and search them, and see notes, references, milestones and word counts.
+- **Read and write**: also add pages, change their text and details, create milestones and export with the profiles of the project. It cannot delete or move anything.
+
+The Timeline keeps the text from before the assistant's changes. The assistant starts Pecie's server itself, on this computer and also while Pecie is closed; Pecie opens no port and no connection. What the assistant reads is sent to the company that runs it.
+
 ### Rules for Organizations
 
-Whoever manages a computer can decide which template packs and plugins Pecie uses on it. The rules are a JSON file in a folder that only administrators can write to:
+Whoever manages a computer can decide which template packs and plugins Pecie uses on it, and whether AI assistants can reach projects. The rules are a JSON file in a folder that only administrators can write to:
 
 - Linux: `/etc/pecie/policy.json`
 - macOS: `/Library/Application Support/Pecie/policy.json`
@@ -202,6 +211,7 @@ Whoever manages a computer can decide which template packs and plugins Pecie use
   "templatePacks": "verified",
   "plugins": "none",
   "allowOtherPublishers": false,
+  "assistants": "none",
   "publisherKeys": []
 }
 ```
@@ -210,9 +220,10 @@ Whoever manages a computer can decide which template packs and plugins Pecie use
 - `templatePacks`: `any` (default), or `verified` for packs signed by a trusted publisher only.
 - `plugins`: `any` (default), `verified`, or `none`. A plugin that is not allowed never runs, even if it was installed before.
 - `allowOtherPublishers`: `false` keeps people from trusting publishers of their own. The default is `true`.
+- `assistants`: `any` (default), or `none` to keep AI assistants out of every project. Versions before 0.2.24 do not know this rule and treat a file that has it as one that cannot be used: update Pecie first.
 - `publisherKeys`: the content of the key files of the publishers everyone trusts, one after the other.
 
-On Linux and macOS the file must belong to root, and nobody else may be able to write to it. Pecie reads it every time it needs it. If the file is there but cannot be used, for example because of a typing mistake, only verified packs and no plugins are allowed until it is fixed, and Settings says so.
+On Linux and macOS the file must belong to root, and nobody else may be able to write to it. Pecie reads it every time it needs it. If the file is there but cannot be used, for example because of a typing mistake, only verified packs, no plugins and no AI assistants are allowed until it is fixed, and Settings says so.
 
 The rules are followed by the app: they do not stop someone from running another copy of Pecie. Export profiles and text styles already added to a project stay in it.
 

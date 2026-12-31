@@ -38,4 +38,16 @@ describe('stylesheet theme variables', () => {
     }
     expect(missing).toEqual([])
   })
+
+  it('reads no variable of another name that nothing sets', async () => {
+    const sources = await Promise.all((await listCssFiles(stylesRoot)).map(async (file) => [file, await readFile(file, 'utf8')]))
+    const components = path.join(stylesRoot, '../components')
+    const code = await Promise.all((await readdir(components, { recursive: true })).filter((name) => /\.tsx?$/.test(name))
+      .map((name) => readFile(path.join(components, name), 'utf8')))
+    const defined = new Set([...sources.map(([, source]) => source), ...code]
+      .flatMap((source) => [...source.matchAll(/(?<!var\()(--[\w-]+)['"]?\s*[:,]/g)].map((match) => match[1])))
+    const missing = sources.flatMap(([file, source]) => [...source.matchAll(/var\((--(?!pecie-)[\w-]+)\s*\)/g)]
+      .filter((match) => !defined.has(match[1])).map((match) => `${path.relative(stylesRoot, file)}: ${match[1]}`))
+    expect(missing).toEqual([])
+  })
 })

@@ -95,6 +95,7 @@ ICONS = [
     'plus-lg',
     'plus-square',
     'puzzle',
+    'robot',
     'rocket-takeoff',
     'search',
     'share',

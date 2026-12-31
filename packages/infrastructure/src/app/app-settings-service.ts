@@ -127,6 +127,10 @@ export class AppSettingsService {
     return { settings }
   }
 
+  public async listRecentProjects(): Promise<AppBootstrapResponse['recentProjects']> {
+    return this.describeRecentProjects(this.normalizeSettings((await this.readSettings()) ?? undefined))
+  }
+
   public async claimMonthlySupport(): Promise<{ show: boolean }> {
     const settings = await this.readSettings()
     if (!settings?.authorProfile?.name?.trim()) return { show: false }

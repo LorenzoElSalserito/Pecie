@@ -5,6 +5,42 @@ All notable changes to Pecie are documented in this file, following
 
 ## [Unreleased]
 
+## [0.2.24] - 2026-12-30
+
+### Added
+- AI assistants on your computer, such as Claude or Codex, can work on a project through the Model Context Protocol. Settings > AI assistants gives each project no access, read access, or read and write access, and the text to copy into the assistant. Everything is off until you turn it on.
+- With read access an assistant lists, reads and searches pages, and sees notes, references, milestones and word counts. With write access it also adds pages, changes their text and details, creates milestones and exports. It never deletes or moves anything, and the Timeline keeps the text from before its changes.
+- An open project follows an assistant's changes at once, and text you are writing is never replaced.
+- Organizations can keep AI assistants out of the computers they manage.
+
+### Changed
+- The name of the macOS download says its version and the type of Mac it runs on, like the other downloads: `arm64` is for Macs with Apple silicon. Before, it was always `pecie.dmg`.
+- The Linux packages follow the current rules of Debian, Ubuntu, Fedora and Red Hat: every system library Pecie needs is declared, the whole license is included, and software centers show a description and icon.
+- The AppImage starts without FUSE 2, which recent distributions no longer install.
+
+### Fixed
+- The window opens even when the screen is locked or draws nothing while Pecie starts. Before, only the start-up picture could stay on the screen.
+- A page keeps its own title and text when you open another one while it is being saved. Before, it could be replaced by the text of the new page.
+- Undo stays in its own page. Before, Ctrl+Z after you opened another page could put the text of the previous one in its place, and save it.
+- A page opens from its beginning. Before, a long one opened at the height where you had left the page before it, and its page-end marks could be missing until the next save.
+- A note dropped on the page you have open stays in it, together with the words you type meanwhile, also when you go to another view at once. Before, the next words you typed put the page back as it was and the note was in neither place, and a note dropped in the text could take away the last words typed.
+- Words typed just before you go to another view or to another project are saved first. If they cannot be saved, Pecie stays where it is and says so; leaving again within ten seconds tries once more, and goes in any case. Before, they could be missing from the Scrivenings view, and a save that failed after you had left was not reported.
+- The cursor stays where you are writing when a note reaches the page or an assistant changes its details. Before, it jumped to the end of the text.
+- Words typed while the images of other folders are brought into the project are kept. Before, the last ones could be lost.
+- The button that copies an example from the guide is named in your language.
+- The search finds words inside attached PDF files. Before, their text was never read.
+- Word counts in the page lists no longer include the marks that give a passage its font, and are written the same way everywhere, with the numbers of your language.
+- A source opened beside the page can always be closed. Before, a long file name pushed the close button out of sight.
+- In a narrow window one side panel opens at a time, and it no longer covers a source opened beside the page.
+- The fields of the window that adds a page, and those of the tags, no longer overlap when a name is long.
+- With a source open beside them, the writing tools and the Research, Timeline and Scrivenings views fit the narrower column. Before, buttons, titles and counts could lie over each other.
+- The buttons that move a page in the closed binder, and the names above the page title, are easier to click.
+- In the preview the frame and the caption of a diagram, and in the Timeline the line under a title, have their lighter color again.
+- In a small window the first tour stays in sight while the page scrolls to the next step.
+- In German, Spanish, French and Portuguese the first tour explains the field it points at. Before, three of its four steps spoke of something else.
+- Search results no longer spread out inside their column.
+- The Timeline, the logs and the version history can be scrolled with the keyboard.
+
 ## [0.2.23] - 2026-12-21
 
 ### Fixed

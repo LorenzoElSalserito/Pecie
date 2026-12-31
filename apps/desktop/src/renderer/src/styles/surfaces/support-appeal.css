@@ -84,7 +84,7 @@
 .support-appeal__tier[data-selected] { border-color: var(--pecie-accent-bg); background: var(--pecie-accent-subtle); }
 .support-appeal__tier:focus-within { outline: 3px solid var(--pecie-color-focus); outline-offset: 3px; }
 .support-appeal__sum { color: var(--pecie-color-text); font-size: 1rem; font-weight: 700; }
-.support-appeal__badge { color: var(--pecie-accent-onSubtle); font-size: 0.65rem; font-weight: 700; }
+.support-appeal__badge { color: var(--pecie-accent-onSubtle); font-size: var(--pecie-caption-size); font-weight: 700; }
 .support-appeal__body .support-appeal__impact { min-height: 3.2em; margin-top: var(--pecie-space-md); font-size: var(--pecie-small-size); color: var(--pecie-color-textMuted); }
 .support-appeal__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pecie-space-sm); }
 .support-appeal__body .support-appeal__note { font-size: var(--pecie-small-size); color: var(--pecie-color-textMuted); }

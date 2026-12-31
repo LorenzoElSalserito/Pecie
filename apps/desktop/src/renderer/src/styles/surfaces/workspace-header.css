@@ -129,6 +129,7 @@
 }
 
 .workspace-breadcrumb__link {
+  min-height: 1.5rem;
   padding: 0;
   border: none;
   border-radius: var(--pecie-radius-xs);

@@ -17,7 +17,9 @@ export type PecieSession = {
 }
 
 /** Starts Pecie on a throwaway home with a finished first-run setup, in English. */
-export async function launchPecie(options: { settings?: Record<string, unknown>; width?: number; height?: number } = {}): Promise<PecieSession> {
+export async function launchPecie(
+  options: { settings?: Record<string, unknown>; width?: number; height?: number; entry?: string } = {}
+): Promise<PecieSession> {
   const home = await mkdtemp(path.join(tmpdir(), 'pecie-e2e-'))
   const appData = path.join(home, '.pecie')
   const workspace = path.join(home, 'workspace')
@@ -40,7 +42,7 @@ export async function launchPecie(options: { settings?: Record<string, unknown>;
     'utf8'
   )
   const app = await electron.launch({
-    args: ['--no-sandbox', '--lang=en-US', appEntryPath],
+    args: ['--no-sandbox', '--lang=en-US', options.entry ?? appEntryPath],
     env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', HOME: home }
   })
   let page: Page | undefined

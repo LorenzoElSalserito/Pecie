@@ -38,11 +38,23 @@
 }
 
 .toast__dismiss {
+  min-width: 2rem;
+  min-height: 2rem;
+  margin: calc(-1 * var(--pecie-space-xs));
   border: none;
+  border-radius: var(--pecie-radius-sm);
   background: transparent;
   color: var(--pecie-color-textMuted);
   cursor: pointer;
   font-size: 1rem;
   line-height: 1;
+  transition:
+    background-color var(--pecie-transition-fast),
+    color var(--pecie-transition-fast);
+}
+
+.toast__dismiss:hover {
+  background: var(--pecie-color-surfaceHover);
+  color: var(--pecie-color-text);
 }
 

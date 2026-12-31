@@ -1,46 +1,13 @@
+import type { SearchFilters } from '@pecie/domain'
 import type { SavedSearchCondition } from '@pecie/schemas'
 
-export type SearchFilters = {
-  tag: string
-  status: string
-  nodeType: '' | 'manuscript' | 'note'
-  /** A day as `YYYY-MM-DD`: pages changed on or after it. */
-  updatedSince: string
-  /** A milestone id: pages changed since that milestone. */
-  milestoneId: string
-}
-
-export type SearchMilestone = { id: string; label: string; createdAt: string }
+export { documentKind, documentMatchesFilters } from '@pecie/domain'
+export type { SearchFilters, SearchMilestone } from '@pecie/domain'
 
 export const EMPTY_FILTERS: SearchFilters = { tag: '', status: '', nodeType: '', updatedSince: '', milestoneId: '' }
 
-/** Writing pages live under docs/, notes under research/notes/. */
-export function documentKind(path: string): 'manuscript' | 'note' {
-  return path.startsWith('research/notes/') ? 'note' : 'manuscript'
-}
-
 export function hasActiveFilters(filters: SearchFilters): boolean {
   return Object.values(filters).some(Boolean)
-}
-
-export function documentMatchesFilters(
-  document: { path: string; status: string; tags: string[]; updatedAt: string },
-  filters: SearchFilters,
-  milestones: SearchMilestone[]
-): boolean {
-  if (filters.tag && !document.tags.includes(filters.tag)) return false
-  if (filters.status && document.status !== filters.status) return false
-  if (filters.nodeType && documentKind(document.path) !== filters.nodeType) return false
-  const updatedAt = Date.parse(document.updatedAt)
-  if (filters.updatedSince) {
-    const since = new Date(`${filters.updatedSince}T00:00:00`).getTime()
-    if (!(updatedAt >= since)) return false
-  }
-  if (filters.milestoneId) {
-    const milestone = milestones.find((entry) => entry.id === filters.milestoneId)
-    if (!milestone || !(updatedAt >= Date.parse(milestone.createdAt))) return false
-  }
-  return true
 }
 
 /** The saved form of a search: the same `and` of conditions the project file stores. */

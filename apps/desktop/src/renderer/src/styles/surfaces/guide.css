@@ -116,7 +116,8 @@
   margin: 0;
 }
 
-.guide-card pre {
+.guide-card pre,
+.copyable-snippet pre {
   padding: var(--pecie-space-md) var(--pecie-space-lg);
   overflow-x: auto;
   border-radius: var(--pecie-radius-md);

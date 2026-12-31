@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 
+import { DOCUMENT_STATUSES } from '@pecie/domain'
 import type { SupportedLocale } from '@pecie/schemas'
 
 import { t } from '../i18n'
 import type { PageDetailsPatch, WorkspaceDocumentSummary } from './types'
-import { DOCUMENT_STATUSES, documentStatusLabel } from './utils'
+import { documentStatusLabel } from './utils'
 
 function splitTags(value: string): string[] {
   return value

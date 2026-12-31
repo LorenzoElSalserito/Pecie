@@ -9,14 +9,16 @@ export function PolicyNotice({
   locale,
   policy
 }: {
-  about: 'templatePacks' | 'plugins'
+  about: 'templatePacks' | 'plugins' | 'assistants'
   locale: SupportedLocale
   policy?: OrganizationPolicySummary
 }): React.JSX.Element | null {
   if (!policy || policy.status === 'none') return null
+  // Whoever shows this notice about assistants knows they are kept out: nothing else can be said of them.
+  const choice = about === 'assistants' ? 'none' : policy[about]
   const rules = [
-    ...(policy[about] === 'verified' ? [t(locale, about === 'plugins' ? 'policyPluginsVerified' : 'policyPacksVerified')] : []),
-    ...(policy[about] === 'none' ? [t(locale, 'policyPluginsNone')] : []),
+    ...(choice === 'verified' ? [t(locale, about === 'plugins' ? 'policyPluginsVerified' : 'policyPacksVerified')] : []),
+    ...(choice === 'none' ? [t(locale, about === 'assistants' ? 'policyAssistantsNone' : 'policyPluginsNone')] : []),
     ...(about === 'templatePacks' && !policy.allowOtherPublishers ? [t(locale, 'policyPublishersFixed')] : [])
   ]
   if (policy.status === 'active' && rules.length === 0) return null

@@ -166,10 +166,10 @@ export function computeTutorialCoachPlacement(
   const spaceLeft = target.left - gap - margin
 
   if (spaceBelow >= card.height) {
-    return { side: 'below', top: target.top + target.height + gap, left: clampLeft(target.left) }
+    return { side: 'below', top: clampTop(target.top + target.height + gap), left: clampLeft(target.left) }
   }
   if (spaceAbove >= card.height) {
-    return { side: 'above', top: target.top - gap - card.height, left: clampLeft(target.left) }
+    return { side: 'above', top: clampTop(target.top - gap - card.height), left: clampLeft(target.left) }
   }
   if (spaceRight >= card.width) {
     return { side: 'right', top: clampTop(target.top), left: target.left + target.width + gap }

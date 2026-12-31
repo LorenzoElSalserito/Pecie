@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
-import type { DocumentChangedEvent, IpcContractMap } from '@pecie/schemas'
+import type { DocumentChangedEvent, IpcContractMap, ProjectChangedEvent } from '@pecie/schemas'
 
 type PecieApi = {
   invokeSafe: <TChannel extends keyof IpcContractMap>(
@@ -9,6 +9,8 @@ type PecieApi = {
   ) => Promise<IpcContractMap[TChannel]['response']>
   /** Calls `listener` when something other than the editor saved a document. Returns the unsubscribe function. */
   onDocumentChanged: (listener: (change: DocumentChangedEvent) => void) => () => void
+  /** Calls `listener` when an AI assistant changed a project. Returns the unsubscribe function. */
+  onProjectChanged: (listener: (change: ProjectChangedEvent) => void) => () => void
   /**
    * Calls `listener` when the window is about to close, which waits for the answer: false keeps the window open.
    * Returns the unsubscribe function.
@@ -31,14 +33,21 @@ const api: PecieApi = {
       if (!change || typeof change !== 'object') {
         return
       }
-      const { projectPath, documentId } = change as Record<string, unknown>
+      const { projectPath, documentId, source, textChanged } = change as Record<string, unknown>
       if (typeof projectPath === 'string' && typeof documentId === 'string') {
-        listener({ projectPath, documentId })
+        listener({ projectPath, documentId, source: source === 'assistant' ? 'assistant' : 'plugin', textChanged: textChanged === true })
       }
     }
     ipcRenderer.on('document:changed', handler)
     return () => {
       ipcRenderer.removeListener('document:changed', handler)
+    }
+  },
+  onProjectChanged: (listener) => {
+    const handler = (_event: IpcRendererEvent, change: ProjectChangedEvent): void => listener(change)
+    ipcRenderer.on('project:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('project:changed', handler)
     }
   },
   onWindowClosing: (listener) => {

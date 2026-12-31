@@ -27,7 +27,7 @@ const makers = [
         genericName: 'pecie',
         icon: assetPngIconPath,
         maintainer: 'Lorenzo DM',
-        homepage: 'https://github.com/lorenzodm/pecie',
+        homepage: 'https://github.com/LorenzoElSalserito/Pecie',
         categories: ['Office']
       }
     }
@@ -35,8 +35,9 @@ const makers = [
   {
     name: '@electron-forge/maker-dmg',
     platforms: ['darwin'],
+    // No `name`: the maker then calls the file pecie-<version>-<arch>.dmg, like the other downloads.
+    // The mounted disk image keeps the app name, pecie.
     config: {
-      name: 'pecie',
       icon: assetIcnsIconPath
     }
   },

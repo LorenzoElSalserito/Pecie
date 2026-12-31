@@ -275,4 +275,93 @@ test.describe('Reference panel beside the editor', () => {
       await rm(home, { recursive: true, force: true })
     }
   })
+
+  test('a source opened in a narrow window is not covered, and closes whatever its name', async () => {
+    const { app, page, home } = await launch()
+    try {
+      await page.setViewportSize({ width: 800, height: 600 })
+      await page.getByLabel('Project title').fill('Reference Narrow')
+      await page.getByRole('radio', { name: /^Custom Blank/ }).click()
+      await page.getByRole('button', { name: 'Start writing' }).click()
+      const [binder, context] = ['.workspace-binder', '.workspace-context'].map((panel) => page.locator(panel))
+
+      // One drawer at a time.
+      await page.getByRole('button', { name: 'Show structure' }).click()
+      await expect(binder).not.toHaveClass(/--collapsed/)
+      await page.getByRole('button', { name: 'Show context' }).click()
+      await expect(context).not.toHaveClass(/--collapsed/)
+      await expect(binder).toHaveClass(/--collapsed/)
+      await page.getByRole('button', { name: 'Show structure' }).click()
+      await expect(context).toHaveClass(/--collapsed/)
+
+      const name = `${'register of tides and berths in the old harbour '.repeat(3).trim()}.txt`
+      await writeFile(path.join(home, name), 'The lighthouse stays lit.')
+      await app.evaluate(({ dialog }, files) => {
+        dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: files })) as typeof dialog.showOpenDialog
+      }, [path.join(home, name)])
+      await page.getByRole('button', { name: 'Import document' }).first().click()
+      await page.locator('.binder-attachments__item').first().click()
+      const pane = page.getByTestId('reference-pane')
+      await expect(pane.getByText('The lighthouse stays lit.')).toBeVisible()
+      await expect(binder).toHaveClass(/--collapsed/)
+      await expect(pane).toBeFocused()
+      await pane.getByRole('button', { name: 'Close reference document' }).click()
+      await expect(pane).toHaveCount(0)
+    } finally {
+      await app.close()
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  test('every view keeps its parts apart in the column a source leaves', async () => {
+    const { app, page, home, fixtures } = await launch()
+    try {
+      await page.setViewportSize({ width: 1400, height: 900 })
+      await page.getByLabel('Project title').fill('Reference Columns')
+      await page.getByRole('radio', { name: /^Custom Blank/ }).click()
+      await page.getByRole('button', { name: 'Start writing' }).click()
+      await page.getByRole('button', { name: 'Show structure' }).click()
+      await page.getByRole('button', { name: 'Show context' }).click()
+      await app.evaluate(({ dialog }, files) => {
+        dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: files })) as typeof dialog.showOpenDialog
+      }, [fixtures.find((file) => file.endsWith('list.csv'))!])
+      await page.getByRole('button', { name: 'Import document' }).first().click()
+      await openAttachment(page, 'list.csv')
+
+      // The writing tools, in the same narrow column.
+      const tools = page.locator('#editor-markdown-tools')
+      if (!(await tools.isVisible())) await page.locator('[aria-controls="editor-markdown-tools"]').click()
+      await expect(tools).toBeVisible()
+      const covered = await tools.locator('button, select').evaluateAll((controls) =>
+        controls.filter((control) => {
+          control.scrollIntoView({ block: 'nearest' })
+          const { left, top, width, height } = control.getBoundingClientRect()
+          return !control.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+        }).map((control) => control.getAttribute('aria-label'))
+      )
+      expect(covered).toEqual([])
+
+      const view = page.locator('.workspace-alt-view')
+      for (const name of ['Research', 'Timeline', 'Outliner', 'Corkboard', 'Scrivenings']) {
+        await page.getByRole('tab', { name, exact: true }).click()
+        await expect(view.getByRole('heading', { level: 2 }).first()).toBeVisible()
+        const problems = await view.evaluate((element) => {
+          const found = element.scrollWidth > element.clientWidth + 1 ? ['scrolls sideways'] : []
+          for (const group of element.querySelectorAll('.workspace-alt-view__header, .research-view__layout, .timeline-view-shell')) {
+            const boxes = [...group.children].map((child) => child.getBoundingClientRect())
+            boxes.forEach((a, i) =>
+              boxes.slice(i + 1).forEach((b) => {
+                if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) found.push(`${group.className} overlaps`)
+              })
+            )
+          }
+          return found
+        })
+        expect(problems, name).toEqual([])
+      }
+    } finally {
+      await app.close()
+      await rm(home, { recursive: true, force: true })
+    }
+  })
 })

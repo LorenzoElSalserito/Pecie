@@ -2,7 +2,7 @@ import { t } from '../i18n'
 import type { CorkboardViewProps } from './types'
 
 import { Chip } from '@pecie/ui'
-import { documentStatusLabel } from './utils'
+import { documentStatusLabel, wordCountText } from './utils'
 
 export function CorkboardView({ locale, documents, selectedNodeId, onSelectNode, onOpenNode }: CorkboardViewProps): React.JSX.Element {
   return (
@@ -24,7 +24,7 @@ export function CorkboardView({ locale, documents, selectedNodeId, onSelectNode,
             <strong>{document.title}</strong>
             <p>{document.summary || t(locale, 'corkboardEmptySummary')}</p>
             <footer>
-              <span>{document.wordCount.toLocaleString(locale)} {t(locale, 'wordCount').toLowerCase()}</span>
+              <span>{wordCountText(locale, document.wordCount)}</span>
               <span>{document.tags.join(', ') || t(locale, 'tagsEmpty')}</span>
             </footer>
           </button>

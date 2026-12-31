@@ -65,6 +65,7 @@ export const MANUAL_CHAPTERS = [
       'privacyData',
       'templatePacks',
       'plugins',
+      'aiAssistants',
       'expertMode',
       'helpAndSupport'
     ]

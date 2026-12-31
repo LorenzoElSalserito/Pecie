@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: var(--pecie-space-sm);
-  padding: var(--pecie-space-sm) var(--pecie-space-md);
+  padding: 0 var(--pecie-space-md);
   border: 1px solid var(--pecie-color-border);
   border-radius: var(--pecie-radius-md);
   background: var(--pecie-color-background);
@@ -72,6 +72,7 @@
 
 .binder-search__input {
   flex: 1;
+  padding-block: var(--pecie-space-sm);
   min-width: 0;
   border: none;
   background: transparent;
@@ -158,5 +159,6 @@
 }
 
 .binder-attachments__item small {
+  font-size: var(--pecie-caption-size);
   color: var(--pecie-color-textMuted);
 }

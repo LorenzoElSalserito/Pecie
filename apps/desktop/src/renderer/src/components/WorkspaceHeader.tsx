@@ -92,7 +92,7 @@ export function WorkspaceHeader({
         <span aria-hidden="true" className="overflow-menu__item-icon">
           <Icon name={params.icon} />
         </span>
-        <span className="overflow-menu__item-label">{params.label}</span>
+        <span className="overflow-menu__item-label" title={params.label}>{params.label}</span>
         {params.shortcut ? <span className="overflow-menu__item-meta">{params.shortcut}</span> : null}
       </button>
     )
@@ -107,7 +107,7 @@ export function WorkspaceHeader({
         </button>
         <div className="workspace-header__title-group">
           <div className="workspace-header__project-line">
-            <h1 className="workspace-header__title">{project.manifest.title}</h1>
+            <h1 className="workspace-header__title" title={project.manifest.title}>{project.manifest.title}</h1>
             {hasUnsavedChanges ? (
               <span aria-label={t(locale, 'unsavedChanges')} className="workspace-session-indicator" role="img" title={t(locale, 'unsavedChanges')}>
                 <span aria-hidden="true" className="workspace-session-indicator__dot" />

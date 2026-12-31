@@ -12,6 +12,7 @@ import {
   type AttachmentPreviewRequest,
   type AttachmentPreviewResponse,
   type AttachmentRecord,
+  type BinderDocument,
   type BinderNode,
   binderSchema,
   citationLibrarySchema,
@@ -50,6 +51,8 @@ import {
   projectSchema,
   type ReadAttachmentBytesRequest,
   type ReadAttachmentBytesResponse,
+  type RefreshProjectRequest,
+  type RefreshProjectResponse,
   researchLinkMapSchema,
   researchNoteSchema,
   type RestoreDocumentRequest,
@@ -83,7 +86,7 @@ import {
   getProjectTemplates,
   projectTemplateText,
   slugify,
-  stripTextMarks,
+  countWords,
   type ProjectTemplateDefinition,
   type ProjectTemplateDocumentBlueprint,
   type ProjectTemplateId
@@ -96,6 +99,7 @@ import { applyAuthorshipStats, normalizeProjectMetadata, syncProjectContributor 
 import { ensureDefaultExportProfiles } from './default-export-profiles'
 import {
   initializeDerivedIndexDatabase,
+  indexedAttachmentDates,
   removeDerivedIndexAttachment,
   removeDerivedIndexDocument,
   searchDerivedIndex,
@@ -174,6 +178,7 @@ type ProjectIndexAdapter = {
   removeAttachment: typeof removeDerivedIndexAttachment
   remove: typeof removeDerivedIndexDocument
   search: typeof searchDerivedIndex
+  attachmentDates?: typeof indexedAttachmentDates
 }
 
 type ProjectIndexSearchResults = ReturnType<typeof searchDerivedIndex>
@@ -184,8 +189,25 @@ const defaultIndexAdapter: ProjectIndexAdapter = {
   upsertAttachment: upsertDerivedIndexAttachment,
   removeAttachment: removeDerivedIndexAttachment,
   remove: removeDerivedIndexDocument,
-  search: searchDerivedIndex
+  search: searchDerivedIndex,
+  attachmentDates: indexedAttachmentDates
 }
+
+/** For a process that never searches through the index, and cannot load its native module. */
+export const NO_INDEX: ProjectIndexAdapter = {
+  initialize: () => undefined,
+  upsert: () => undefined,
+  upsertAttachment: () => undefined,
+  removeAttachment: () => undefined,
+  remove: () => undefined,
+  search: () => ({ nodes: [], content: [], attachments: [] })
+}
+
+/** How long the details of a page can be, and how many tags it can have. */
+export const PAGE_LIMITS = { summary: 2_000, tag: 60, tags: 30 }
+
+/** Frontmatter is one `key: value` per line: values stay on one line and never hold a `---` fence. */
+export const oneLine = (value: string): string => value.replace(/\s+/g, ' ').replace(/-{3,}/g, '—').trim()
 
 export class ProjectService {
   private readonly fileSystem: ProjectFileSystem
@@ -429,19 +451,48 @@ export class ProjectService {
     }
   }
 
+  /** The binder with every page in it. A page whose file is missing is left out. */
+  public async loadDocuments(projectPath: string): Promise<{ binder: BinderDocument; documents: DocumentRecord[] }> {
+    const binder = validateBinderDocument(await this.fileSystem.readJson(projectPath, 'binder.json'))
+    const documents = await Promise.all(
+      binder.nodes
+        .filter((node) => node.type === 'document' && node.path)
+        .map(async (node) => {
+          const raw = await this.fileSystem.readText(projectPath, node.path ?? '').catch(() => null)
+          return raw === null ? [] : [this.parseDocument(node, raw)]
+        })
+    )
+    return { binder, documents: documents.flat() }
+  }
+
+  /** The binder and project data as they are on the disk, with the search index brought up to date on the pages named. */
+  public async refreshProject({ projectPath, documentIds }: RefreshProjectRequest): Promise<RefreshProjectResponse> {
+    const { binder, documents } = await this.loadDocuments(projectPath)
+    for (const document of documents) {
+      if (!documentIds.includes(document.documentId)) continue
+      await this.upsertDocumentIndex(projectPath, {
+        nodeId: document.binderNodeId,
+        documentId: document.documentId,
+        path: document.path,
+        title: document.title,
+        body: document.body,
+        updatedAt: new Date().toISOString()
+      })
+    }
+    return { binder, project: validateProjectMetadata(await this.fileSystem.readJson(projectPath, 'project.json')) }
+  }
+
   /** Changes status, tags, summary or export inclusion of a page without touching its text. */
   public async updateDocumentMetadata(input: UpdateDocumentMetadataRequest): Promise<UpdateDocumentMetadataResponse> {
     const binder = validateBinderDocument(await this.fileSystem.readJson(input.projectPath, 'binder.json'))
     const node = this.findDocumentNode(binder.nodes, input.documentId)
     const current = this.parseDocument(node, await this.fileSystem.readText(input.projectPath, node.path ?? ''))
-    // Frontmatter is one `key: value` per line: values stay on one line and never hold a `---` fence.
-    const oneLine = (value: string): string => value.replace(/[\r\n]+/g, ' ').replace(/-{3,}/g, '—').trim()
     const frontmatter: DocumentRecord['frontmatter'] = { ...current.frontmatter, updatedAt: new Date().toISOString() }
     if (input.status !== undefined) frontmatter.status = oneLine(input.status).slice(0, 60) || 'draft'
-    if (input.summary !== undefined) frontmatter.summary = oneLine(input.summary).slice(0, 2000)
+    if (input.summary !== undefined) frontmatter.summary = oneLine(input.summary).slice(0, PAGE_LIMITS.summary)
     if (input.includeInExport !== undefined) frontmatter.includeInExport = input.includeInExport
     if (input.tags !== undefined) {
-      frontmatter.tags = [...new Set(input.tags.map((tag) => oneLine(tag).replace(/[[\],]/g, '').trim().slice(0, 60)).filter(Boolean))].slice(0, 30)
+      frontmatter.tags = [...new Set(input.tags.map((tag) => oneLine(tag).replace(/[[\],]/g, '').trim().slice(0, PAGE_LIMITS.tag)).filter(Boolean))].slice(0, PAGE_LIMITS.tags)
     }
     const document: DocumentRecord = { ...current, frontmatter }
     await this.fileSystem.writeText(input.projectPath, node.path ?? '', this.serializeDocument(document))
@@ -950,15 +1001,29 @@ export class ProjectService {
         updatedAt
       })
     }
+  }
 
-    const attachments = await this.listAttachments({ projectPath })
-    for (const attachment of attachments.items) {
-      await this.indexAttachment(projectPath, attachment)
+  /**
+   * Reads for the search the text of the files added or changed since the last time. A PDF takes long,
+   * so the app asks for this once the project is open, and without holding the project's turn.
+   */
+  public async indexAttachments(projectPath: string): Promise<void> {
+    const indexed = await this.runIndexOperation(
+      projectPath,
+      'read-attachment-dates',
+      () => this.indexAdapter.attachmentDates?.(this.getIndexPath(projectPath)),
+      undefined
+    )
+    const { items } = await this.listAttachments({ projectPath })
+    for (const attachment of items) {
+      if (indexed?.get(attachment.relativePath) !== attachment.importedAt) await this.indexAttachment(projectPath, attachment)
     }
   }
 
   private async indexAttachment(projectPath: string, attachment: AttachmentRecord): Promise<void> {
     const extractedText = await this.extractAttachmentText(projectPath, attachment).catch(() => '')
+    // Archived or deleted while its text was being read.
+    if (!(await this.fileSystem.statEntry(projectPath, 'cache').catch(() => null))) return
     await this.upsertAttachmentIndex(projectPath, {
       relativePath: attachment.relativePath,
       absolutePath: attachment.absolutePath,
@@ -1354,12 +1419,12 @@ export class ProjectService {
 
       if (authoredBlocks.length > 0) {
         for (const block of authoredBlocks) {
-          contributions.set(block.authorId, (contributions.get(block.authorId) ?? 0) + this.countWords(block.text))
+          contributions.set(block.authorId, (contributions.get(block.authorId) ?? 0) + countWords(block.text))
         }
         continue
       }
 
-      const wordCount = this.countWords(document.body)
+      const wordCount = countWords(document.body)
       const authorId = typeof document.frontmatter.authorId === 'string' ? document.frontmatter.authorId : normalizedProject.authors[0]?.id
       if (authorId) {
         contributions.set(authorId, (contributions.get(authorId) ?? 0) + wordCount)
@@ -1379,12 +1444,6 @@ export class ProjectService {
       .sort((left, right) => right.wordCount - left.wordCount)
 
     return applyAuthorshipStats(normalizedProject, stats)
-  }
-
-  private countWords(value: string): number {
-    return stripTextMarks(value)
-      .split(/\s+/)
-      .filter(Boolean).length
   }
 
   private mergeAuthoredBlocks(
@@ -1699,6 +1758,7 @@ export class ProjectService {
     await this.fileSystem.deleteEntry(projectPath, 'cache/derived')
     await this.ensureProjectDirectories(projectPath)
     await this.rebuildDerivedIndex(projectPath, binder)
+    await this.indexAttachments(projectPath)
     await this.log({
       level: 'info',
       category: 'project',

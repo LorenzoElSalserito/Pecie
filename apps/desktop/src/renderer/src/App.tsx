@@ -27,7 +27,7 @@ import type { GuideCenterSection, LoadedProject, ToastItem, ToastTone } from './
 import { createToast, describeError, logEvent, PROJECT_PROBLEM_KEYS } from './components/utils'
 import { Workspace } from './components/Workspace'
 import { t } from './i18n'
-import { savePendingText } from './hooks/pending-saves'
+import { useLeaving } from './hooks/useLeaving'
 import desktopPackage from '../../../package.json'
 
 function AppShell(): React.JSX.Element {
@@ -96,19 +96,9 @@ function AppShell(): React.JSX.Element {
     document.documentElement.lang = locale
   }, [locale])
 
-  // Closing the window waits for the last words typed. If they cannot be saved it stays open and says so; closing it
-  // again within ten seconds leaves without them.
-  const closeAnywayUntilRef = useRef(0)
-  useEffect(
-    () =>
-      window.pecie.onWindowClosing(async () => {
-        if (Date.now() < closeAnywayUntilRef.current || (await savePendingText())) return true
-        closeAnywayUntilRef.current = Date.now() + 10_000
-        pushToast(t(locale, 'pendingTextNotSavedOnClose'), 'error')
-        return false
-      }),
-    [locale, pushToast]
-  )
+  const leaveWindow = useLeaving(locale, pushToast, 'pendingTextNotSavedOnClose')
+  useEffect(() => window.pecie.onWindowClosing(leaveWindow), [leaveWindow])
+  const leaveProject = useLeaving(locale, pushToast, 'pendingTextNotSavedOnLeave')
 
   const saveSettings = useCallback(
     async (nextSettings: AppSettings) => {
@@ -141,6 +131,7 @@ function AppShell(): React.JSX.Element {
   const openProject = useCallback(
     async (projectPath: string) => {
       await logEvent('info', 'navigation', 'open-project-request', 'Renderer requested project open.', { projectPath })
+      if (!(await leaveProject())) return
       let openedProject: OpenProjectResponse
       try {
         openedProject = await window.pecie.invokeSafe('project:open', { projectPath })
@@ -166,7 +157,7 @@ function AppShell(): React.JSX.Element {
         'info'
       )
     },
-    [loadBootstrap, locale, pushToast]
+    [leaveProject, loadBootstrap, locale, pushToast]
   )
 
   const recoverProject = useCallback(async () => {
@@ -201,6 +192,7 @@ function AppShell(): React.JSX.Element {
 
   const archiveProject = useCallback(
     async (projectPath: string) => {
+      if (!(await leaveProject())) return
       await window.pecie.invokeSafe('project:archive', { projectPath, workspaceDirectory: settings?.workspaceDirectory ?? '' })
       if (project?.projectPath === projectPath) {
         setProject(null)
@@ -209,7 +201,7 @@ function AppShell(): React.JSX.Element {
       await loadBootstrap()
       pushToast(t(locale, 'toastProjectArchived'))
     },
-    [loadBootstrap, locale, project?.projectPath, pushToast, settings?.workspaceDirectory]
+    [leaveProject, loadBootstrap, locale, project?.projectPath, pushToast, settings?.workspaceDirectory]
   )
 
   const restoreProject = useCallback(
@@ -316,14 +308,19 @@ function AppShell(): React.JSX.Element {
               appSettings={effectiveSettings}
               authorProfile={effectiveSettings.authorProfile}
               locale={locale}
-              onBackToProjects={() => {
+              // A save that ends after another project has opened keeps the path of its own.
+              key={project.projectPath}
+              onBackToProjects={async () => {
+                if (!(await leaveProject())) return
                 void logEvent('info', 'navigation', 'back-to-projects', 'Returned to project home.')
                 setProject(null)
                 void loadBootstrap()
               }}
               onManageProjects={() => setIsProjectLibraryOpen(true)}
               onManualDocumentSaved={() => pushToast(t(locale, 'toastDocumentSaved'))}
-              onNewProject={() => setProject(null)}
+              onNewProject={async () => {
+                if (await leaveProject()) setProject(null)
+              }}
               onNotify={pushToast}
               onOpenExport={() => setIsExportOpen(true)}
               onOpenShare={() => setIsShareOpen(true)}
@@ -333,7 +330,8 @@ function AppShell(): React.JSX.Element {
               }}
               onOpenProject={() => setIsOpenDialogOpen(true)}
               onOpenSettings={() => setIsSettingsOpen(true)}
-              onProjectChange={setProject}
+              // An answer that comes once the project was left must not open it again.
+              onProjectChange={(next) => setProject((current) => (current && next && current.projectPath === next.projectPath ? next : current))}
               onUpdateAppSettings={updateSettingsSilently}
               onSelectionChange={setSelectedNode}
               project={project}

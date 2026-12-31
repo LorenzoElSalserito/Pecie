@@ -547,6 +547,24 @@ export const manualNlNL: ManualContent = {
         'Als de bestanden van een geïnstalleerde plug-in veranderen, voert Pecie hem niet meer uit tot je hem opnieuw installeert.'
       ]
     },
+    aiAssistants: {
+      title: 'AI-assistenten',
+      summary:
+        'Een assistent zoals Claude of Codex kan via MCP aan een project werken, als je dat wilt. Alles staat uit totdat je een project aanzet.',
+      steps: [
+        'Open {ui.settings} en kies {ui.assistantsTitle}.',
+        'Kies naast het project {ui.assistantsRead} of {ui.assistantsWrite}.',
+        'Kies onder {ui.assistantsConnect} je assistent en kopieer de tekst. Voor Claude Code voer je die uit in een terminal; voor de andere voeg je die toe aan hun configuratiebestand en start je ze opnieuw.',
+        'Vraag de assistent iets over het project, bijvoorbeeld welke pagina’s nog nagekeken moeten worden.'
+      ],
+      tips: [
+        'Alles gebeurt op deze computer: Pecie opent geen verbinding. De assistent start de server van Pecie, ook als Pecie gesloten is. Wat hij leest, wordt verzonden naar het bedrijf dat hem beheert.',
+        'Met {ui.assistantsWrite} kan hij pagina’s toevoegen, hun tekst en details wijzigen, mijlpalen maken en exporteren met de profielen van het project. Hij kan niets verwijderen of verplaatsen en geen geëxporteerd bestand vervangen.',
+        'De {ui.timelineTitle} bewaart een versie van vóór zijn eerste wijziging en een na elke wijziging in een tekst, zodat je kunt vergelijken en teruggaan.',
+        'Wijzigt hij de pagina waaraan je schrijft, dan blijft jouw tekst; zijn versie staat in de {ui.timelineTitle}.',
+        'Kies {ui.assistantsOff} en de assistent verliest meteen de toegang.'
+      ]
+    },
     templatePacks: {
       title: 'Sjabloonpakketten',
       summary:

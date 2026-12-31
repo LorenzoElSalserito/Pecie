@@ -95,16 +95,19 @@ export function syncProjectContributor(
 } {
   const normalizedProject = normalizeProjectMetadata(project, timestamp)
   const fingerprint = contributorFingerprint(profile)
-  const existingContributor = normalizedProject.authors.find(
-    (author) =>
-      contributorFingerprint({
-        name: author.name,
-        role: author.role,
-        institutionName: author.institutionName,
-        department: author.department,
-        preferredLanguage: author.preferredLanguage
-      }) === fingerprint
-  )
+  // Who has no name yet writes for the project's own author: an author without a name makes the project unreadable.
+  const existingContributor = profile.name.trim()
+    ? normalizedProject.authors.find(
+        (author) =>
+          contributorFingerprint({
+            name: author.name,
+            role: author.role,
+            institutionName: author.institutionName,
+            department: author.department,
+            preferredLanguage: author.preferredLanguage
+          }) === fingerprint
+      )
+    : (normalizedProject.authors.find((author) => author.id === normalizedProject.primaryAuthorId) ?? normalizedProject.authors[0])
 
   if (existingContributor) {
     const updatedContributor = {

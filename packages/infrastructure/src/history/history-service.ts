@@ -96,6 +96,12 @@ export class HistoryService {
     await this.git.commit(projectPath, commitMessageFormat.bootstrap(), { name: 'Pecie', email: 'local@pecie.app' }, true)
   }
 
+  /** Whether the project holds something its last version does not; the files of the Timeline itself do not count. */
+  public async hasUnrecordedChanges(projectPath: string): Promise<boolean> {
+    const changed = (await this.git.statusPorcelain(projectPath)).split('\n')
+    return changed.some((file) => file && !/^(history|schemas)\//.test(file))
+  }
+
   public async createCheckpoint(input: CreateCheckpointRequest): Promise<CreateCheckpointResponse> {
     const hasChanges = await this.git.hasChanges(input.projectPath)
     if (!hasChanges) {

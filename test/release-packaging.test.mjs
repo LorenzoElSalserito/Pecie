@@ -11,6 +11,7 @@ import { buildDebianChangelog, parseUnreleased, readJson, paths } from '../scrip
 import { finalizeDeb } from '../scripts/finalize-deb.mjs'
 import { buildRpm } from '../scripts/build-rpm.mjs'
 import { releaseScript } from '../scripts/dist-desktop.mjs'
+import { releaseNotes } from '../scripts/release-notes.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const run = (command, args, options = {}) => execFileSync(command, args, { encoding: 'utf8', stdio: 'pipe', ...options })
@@ -99,4 +100,30 @@ test('conversione RPM senza root conserva file vuoti e proprietari corretti', as
     assert.ok(owners.every((owner) => owner === 'root:root'))
     assert.equal(run('rpm', ['-qp', '--qf', '%{VERSION}', rpm]), '0.1.7')
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('la pagina della release riporta la sezione del CHANGELOG di quella versione', () => {
+  const markdown = [
+    '# Changelog',
+    '',
+    '## [Unreleased]',
+    '',
+    '## [1.2.10] - 2027-01-02',
+    '',
+    '### Fixed',
+    '- Ten.',
+    '',
+    '## [1.2.1] - 2027-01-01',
+    '',
+    '### Added',
+    '- One.',
+    ''
+  ].join('\n')
+  assert.equal(releaseNotes(markdown, '1.2.1'), '### Added\n- One.\n')
+  assert.equal(releaseNotes(markdown, '1.2.10'), '### Fixed\n- Ten.\n')
+  assert.throws(() => releaseNotes(markdown, '1.2.2'), /no section for 1\.2\.2/)
+  assert.throws(() => releaseNotes('## [1.2.3] - 2027-01-03\n\n### Fixed\n', '1.2.3'), /lists no changes/)
+  assert.throws(() => releaseNotes(markdown, 'v1.2.1'), /not a version/)
+  const current = readJson(paths.desktopPackage).version
+  assert.match(releaseNotes(fs.readFileSync(paths.changelog, 'utf8'), current), /^- /m)
 })

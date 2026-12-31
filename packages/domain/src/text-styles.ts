@@ -103,6 +103,11 @@ export function stripTextMarks(markdown: string): string {
     .join('\n')
 }
 
+/** Words of a page as Pecie counts them everywhere: the marks of styles and fonts are not words. */
+export function countWords(markdown: string): number {
+  return stripTextMarks(markdown).split(/\s+/).filter(Boolean).length
+}
+
 function unwrapSpans(line: string): string {
   if (!line.includes(']{.')) return line
   let result = ''

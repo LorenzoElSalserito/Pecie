@@ -401,7 +401,7 @@ export function BinderPanel({
           targetDocumentId: targetNode.documentId ?? '',
           insertion: placement === 'before' ? 'prepend' : 'append'
         })
-        onBinderChange(response.binder)
+        if (response) setSelectedId(targetNode.id)
       } finally {
         setBusy(false)
         setDraggedNodeId(null)

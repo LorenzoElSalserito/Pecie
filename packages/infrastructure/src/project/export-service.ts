@@ -104,7 +104,7 @@ type ExecFileResult = {
   stderr?: string
 }
 
-type ExecFileRunner = (file: string, args: string[]) => Promise<ExecFileResult>
+type ExecFileRunner = (file: string, args: string[], options?: { signal?: AbortSignal }) => Promise<ExecFileResult>
 
 const templateError = (file = '', line = '', detail = ''): string =>
   new UserFacingError('export-template-error', { file, line, detail }).message
@@ -156,7 +156,8 @@ export class ExportService {
     }
   }
 
-  public async exportDocument(request: ExportDocumentRequest): Promise<ExportDocumentResponse> {
+  /** The signal stops the program that writes the file. */
+  public async exportDocument(request: ExportDocumentRequest, signal?: AbortSignal): Promise<ExportDocumentResponse> {
     await this.ensureDefaultExportProfiles(request.projectPath)
     const tempDir = await mkdtemp(path.join(tmpdir(), 'pecie-export-'))
     const inputPath = path.join(tempDir, 'export.md')
@@ -185,7 +186,8 @@ export class ExportService {
         outputAbsolutePath,
         profile,
         request.citationProfileId,
-        context
+        context,
+        signal
       )
 
       return {
@@ -421,7 +423,8 @@ export class ExportService {
     outputPath: string,
     profile: ExportProfile,
     citationProfileOverride?: string,
-    context?: Pick<PreparedExportContext, 'project' | 'authors' | 'documentTitles'>
+    context?: Pick<PreparedExportContext, 'project' | 'authors' | 'documentTitles'>,
+    signal?: AbortSignal
   ): Promise<void> {
     const pageLayout =
       profile.pageLayout && context
@@ -471,7 +474,8 @@ export class ExportService {
           : {}),
         pageLayout,
         textStyles
-      })
+      }),
+      { signal }
     )
   }
 

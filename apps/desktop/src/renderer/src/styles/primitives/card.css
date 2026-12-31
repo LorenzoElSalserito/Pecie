@@ -12,6 +12,7 @@
 /* A group inside a panel or dialog: outlined, unfilled, never lifted. */
 .context-card {
   display: grid;
+  align-content: start;
   gap: var(--pecie-space-md);
   padding: var(--pecie-space-lg);
   border: 1px solid var(--pecie-color-borderSubtle);

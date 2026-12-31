@@ -71,6 +71,11 @@ describe('computeTutorialCoachPlacement', () => {
     expect(placement.left + card.width).toBeLessThanOrEqual(viewport.width - 16)
   })
 
+  it('keeps the card in the window while the target is scrolled out of it', () => {
+    expect(computeTutorialCoachPlacement({ top: -900, left: 300, width: 400, height: 48 }, card, viewport).top).toBe(16)
+    expect(computeTutorialCoachPlacement({ top: 2400, left: 300, width: 400, height: 48 }, card, viewport).top).toBe(900 - 260 - 16)
+  })
+
   it('floats in the corner without a target', () => {
     const placement = computeTutorialCoachPlacement(null, card, viewport)
     expect(placement.side).toBe('floating')

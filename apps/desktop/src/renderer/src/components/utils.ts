@@ -1,6 +1,6 @@
 import type * as Monaco from 'monaco-editor'
 
-import { applyFont, applyParagraphStyle, applyWordStyle, closestLanguage, createInitialDocumentBody, defaultExportProfileName, formatLabel, projectTemplateText, slugify, stripTextMarks } from '@pecie/domain'
+import { applyFont, applyParagraphStyle, applyWordStyle, closestLanguage, createInitialDocumentBody, defaultExportProfileName, DOCUMENT_STATUSES, formatLabel, projectTemplateText, slugify } from '@pecie/domain'
 import type {
   AppSettings,
   BinderNode,
@@ -59,6 +59,12 @@ export function getGreeting(locale: SupportedLocale, now: Date = new Date()): st
   return t(locale, 'greetingEvening')
 }
 
+/** «84 words», in lower case except in German, where nouns keep their capital. */
+export function wordCountText(locale: SupportedLocale, count: number): string {
+  const words = t(locale, 'wordCount')
+  return `${count.toLocaleString(locale)} ${locale === 'de-DE' ? words : words.toLowerCase()}`
+}
+
 export function stringAccentColor(value: string): string {
   let hash = 0
 
@@ -85,8 +91,6 @@ export function structureText(structure: TemplatePackStructure, locale: Supporte
 export const FOCUS_EDITOR_EVENT = 'pecie:focus-editor'
 
 /** Workflow states a page moves through; other values written by hand are kept and shown as they are. */
-export const DOCUMENT_STATUSES = ['draft', 'in-progress', 'needs-review', 'final'] as const
-
 const STATUS_KEYS: Record<(typeof DOCUMENT_STATUSES)[number], string> = {
   draft: 'documentStatusDraft',
   'in-progress': 'documentStatusInProgress',
@@ -282,10 +286,6 @@ export function getInsertionOptions(
 /** The text a new page starts with, in the language of the project, which is the one Pecie writes it in. */
 export function getTemplatePreview(title: string, template: BinderTemplateId, language: string): string {
   return createInitialDocumentBody(title.trim() || projectTemplateText(language).newDocument, template, language)
-}
-
-export function getWordCount(value: string): number {
-  return stripTextMarks(value).split(/\s+/).filter(Boolean).length
 }
 
 export function isSupportNoteNode(node: Pick<BinderNode, 'type' | 'path'> | null | undefined): boolean {
@@ -707,6 +707,7 @@ const USER_ERROR_KEYS: Record<UserErrorCode, string> = {
   'project-structure-unavailable': 'errorProjectStructureUnavailable',
   'policy-publishers': 'policyPublishersFixed',
   'project-extension-required': 'errorProjectExtensionRequired',
+  'project-busy': 'errorProjectBusy',
   'node-folder-only': 'errorNodeFolderOnly',
   'transfer-notes-only': 'errorTransferNotesOnly',
   'document-not-found': 'errorDocumentNotFound',

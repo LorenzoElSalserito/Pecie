@@ -1,13 +1,14 @@
 import type React from 'react'
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import Editor from '@monaco-editor/react'
 import type * as Monaco from 'monaco-editor'
 import { Button, EmptyState } from '@pecie/ui'
-import { renderVisualBlocksInMarkdown, textStyleCss, visualBlockText } from '@pecie/domain'
+import { countWords, renderVisualBlocksInMarkdown, textStyleCss, visualBlockText } from '@pecie/domain'
 import { FONT_CATALOG, fontFamilyStack, visualBlockInsertCommands, type ProjectTextStyle } from '@pecie/schemas'
 
 import { t } from '../i18n'
+import { caretAfterChange } from '../hooks/external-document-change'
 import { useDocumentEditor } from '../hooks/useDocumentEditor'
 import { ImageInsertDialog } from './ImageInsertDialog'
 import { EditorFooter } from './editor/EditorFooter'
@@ -19,7 +20,7 @@ import { EditorWordGoalCard } from './editor/EditorWordGoalCard'
 import { currentPecieMonacoTheme, definePecieMonacoThemes, type PecieMonacoTheme } from './editor/monaco-themes'
 import type { CitationLibraryStatus, FormattingActionDefinition } from './editor/types'
 import type { EditorFormatAction, EditorSurfaceProps, EditorViewMode, MonacoEditorComponent } from './types'
-import { applyFontToSelection, applyMarkdownFormat, applyTextStyleToSelection, PROJECT_PACKS_EVENT, FOCUS_EDITOR_EVENT, isBrowsingBinderByKeyboard, REVEAL_EDITOR_LINE_EVENT, getWordCount, insertMarkdownTable, replaceEditorSelection, sanitizeRenderedMarkdown } from './utils'
+import { applyFontToSelection, applyMarkdownFormat, applyTextStyleToSelection, PROJECT_PACKS_EVENT, FOCUS_EDITOR_EVENT, isBrowsingBinderByKeyboard, REVEAL_EDITOR_LINE_EVENT, insertMarkdownTable, replaceEditorSelection, sanitizeRenderedMarkdown } from './utils'
 import { renderPreviewMarkdown } from './preview-markdown'
 
 const MonacoEditor = Editor as unknown as MonacoEditorComponent
@@ -214,7 +215,7 @@ export function EditorSurface({
     ],
     [locale]
   )
-  const { bodyRevision, draftBody, draftTitle, documentId, replaceDraftBody, saveState, setDraftBody, setDraftTitle, statusMessage } = useDocumentEditor(
+  const { bodyRevision, draftBody, draftTitle, documentId, saveState, setDraftBody, setDraftTitle, statusMessage } = useDocumentEditor(
     locale,
     project,
     selectedNode,
@@ -230,15 +231,34 @@ export function EditorSurface({
   // A body that comes from elsewhere (loading, a merged note, a plugin) is pushed in here instead.
   const draftBodyRef = useRef(draftBody)
   draftBodyRef.current = draftBody
-  useEffect(() => {
+  const pageInEditorRef = useRef<string | null>(null)
+  // Before the next keystroke, which would report the text without it.
+  useLayoutEffect(() => {
+    const samePage = pageInEditorRef.current === documentId
+    pageInEditorRef.current = documentId
     const editor = editorRef.current
     const model = editor?.getModel()
-    if (!editor || !model || model.getValue() === draftBodyRef.current) return
+    const before = model?.getValue()
+    if (!editor || !model || before === undefined) return
+    // Another page: its text goes in without a step to undo, or Ctrl+Z would put the page before in its place.
+    // It is shown from the top, and what is typed at once goes on from its end.
+    if (!samePage) {
+      editor.setValue(draftBodyRef.current)
+      editor.setPosition(model.getPositionAt(model.getValueLength()))
+      editor.setScrollTop(0)
+      return
+    }
+    if (before === draftBodyRef.current) return
+    const position = editor.getPosition()
+    const caret = position && caretAfterChange(before, draftBodyRef.current, model.getOffsetAt(position))
     editor.executeEdits('pecie-load', [{ range: model.getFullModelRange(), text: draftBodyRef.current, forceMoveMarkers: true }])
+    if (caret !== null) editor.setPosition(model.getPositionAt(caret))
     editor.pushUndoStop()
-  }, [bodyRevision])
-  const wordCount = useMemo(() => getWordCount(draftBody), [draftBody])
+  }, [bodyRevision, documentId])
+  const wordCount = useMemo(() => countWords(draftBody), [draftBody])
   const activeDocumentId = selectedNode?.documentId ?? null
+  const activeDocumentIdRef = useRef(activeDocumentId)
+  activeDocumentIdRef.current = activeDocumentId
   const activeProfileId = project.manifest.defaultExportProfile
   const pageMarkersPreferenceKey = getPageMarkersPreferenceKey(project.manifest.projectId, activeProfileId)
   const showPageMarkers = appSettings.preview.pageMarkers.byProjectAndProfile[pageMarkersPreferenceKey]?.showPageMarkers === true
@@ -576,15 +596,9 @@ export function EditorSurface({
       typeof offset === 'number' && modelLength > 0
         ? Math.min(Math.max(offset / modelLength, 0.08), 0.92)
         : 0.5
-    const mergedDocument = await onAbsorbSupportNode({
-      sourceNodeId,
-      targetDocumentId: selectedNode.documentId,
-      insertion: 'offset',
-      offset
-    })
-    if (mergedDocument) {
-      setDraftTitle(mergedDocument.title)
-      replaceDraftBody(mergedDocument.body)
+    const targetDocumentId = selectedNode.documentId
+    const merged = await onAbsorbSupportNode({ sourceNodeId, targetDocumentId, insertion: 'offset', offset })
+    if (merged && activeDocumentIdRef.current === targetDocumentId) {
       setIngestHighlight({
         token: Date.now(),
         position: highlightPosition
@@ -717,7 +731,8 @@ export function EditorSurface({
 
     pageMarkerStyleElementRef.current.textContent = rules.join('\n')
     pageMarkerDecorationsRef.current = editor.deltaDecorations(pageMarkerDecorationsRef.current, decorations)
-  }, [locale, pageBreakState, showPageMarkers])
+    // Another page's text removes the marks, also when they were worked out before it came in.
+  }, [documentId, locale, pageBreakState, showPageMarkers])
 
   useEffect(() => {
     if (!showPageMarkers || !pageBreakState?.binding.supportsPageMarkers || !editorSelectionRangeState) {
@@ -1013,12 +1028,9 @@ export function EditorSurface({
         ) : (
           <EmptyState
             actions={
-              <>
-                <Button onClick={() => void onImportAttachments?.()} size="sm" type="button" variant="secondary">
-                  {t(locale, 'importAttachment')}
-                </Button>
-                <span className="muted-copy">{t(locale, 'attachmentsDropzoneBody')}</span>
-              </>
+              <Button onClick={() => void onImportAttachments?.()} size="sm" type="button" variant="secondary">
+                {t(locale, 'importAttachment')}
+              </Button>
             }
             body={t(locale, 'emptyStateBody')}
             icon="journal-text"

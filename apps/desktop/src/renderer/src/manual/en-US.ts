@@ -530,6 +530,24 @@ export const manualEnUS: ManualContent = {
         'If the files of an installed plugin change, Pecie stops running it until you install it again.'
       ]
     },
+    aiAssistants: {
+      title: 'AI assistants',
+      summary:
+        'An assistant such as Claude or Codex can work on a project through MCP, if you want it to. Everything is off until you turn a project on.',
+      steps: [
+        'Open {ui.settings} and choose {ui.assistantsTitle}.',
+        'Next to the project, choose {ui.assistantsRead} or {ui.assistantsWrite}.',
+        'Under {ui.assistantsConnect}, pick your assistant and copy the text. For Claude Code run it in a terminal; for the others add it to their configuration file and restart them.',
+        'Ask the assistant something about the project, for example which pages still need a review.'
+      ],
+      tips: [
+        'Everything happens on this computer: Pecie opens no connection. The assistant starts Pecie’s server, even when Pecie is closed. What the assistant reads is sent to the company that runs it.',
+        'With {ui.assistantsWrite} it can add pages, change their text and details, create milestones and export with the profiles of the project. It cannot delete or move anything, or replace an exported file.',
+        'The {ui.timelineTitle} keeps a version from before its first change and one after each change to a text, so you can compare them and go back.',
+        'If it changes the page you are writing, your text stays; its version is in the {ui.timelineTitle}.',
+        'Choose {ui.assistantsOff} and the assistant loses access at once.'
+      ]
+    },
     templatePacks: {
       title: 'Template packs',
       summary:

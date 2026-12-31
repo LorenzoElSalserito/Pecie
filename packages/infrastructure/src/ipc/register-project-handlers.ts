@@ -1,14 +1,16 @@
 import { ipcMain } from 'electron'
 
-import type { IpcContractMap } from '@pecie/schemas'
+import type { IpcContractMap, LoadDocumentsResponse } from '@pecie/schemas'
 
 import { AppSettingsService } from '../app/app-settings-service'
 import { CitationService } from '../citations/citation-service'
 import { ExpertToolsService } from '../expert/expert-tools'
 import { HistoryService } from '../history/history-service'
 import { AppLoggerService } from '../logging/app-logger-service'
+import { AssistantAccessStore } from '../mcp/access'
 import { PluginService } from '../plugins/plugin-service'
 import { normalizeExternalImages } from '../project/external-images'
+import { ProjectLock } from '../project/project-lock'
 import { inspectProjectHealth, recoverProject } from '../project/project-recovery'
 import { ProjectService } from '../project/project-service'
 import { ResearchService } from '../research/research-service'
@@ -25,6 +27,8 @@ export function registerProjectHandlers(
   appSettingsService: AppSettingsService,
   pluginService: PluginService,
   templatePackService: TemplatePackService,
+  projectLock: ProjectLock,
+  assistantAccess: AssistantAccessStore,
   logger: AppLoggerService
 ): void {
   ipcMain.handle(
@@ -35,6 +39,8 @@ export function registerProjectHandlers(
         payload.packStructure &&
           (await templatePackService.projectStructure(payload.packStructure, payload.language))
       )
+      // A new project in the place of a shared one is not that project.
+      await assistantAccess.set(response.projectPath, 'off')
       await appSettingsService.rememberProject(response.projectPath)
       await logger.log({
         level: 'info',
@@ -55,6 +61,8 @@ export function registerProjectHandlers(
       const response = await projectService.openProject(payload)
       await historyService.initialize(response.projectPath)
       await appSettingsService.rememberProject(response.projectPath)
+      // After the project is on the screen: until then the search finds the pages.
+      void projectService.indexAttachments(response.projectPath).catch(() => undefined)
       const pluginResponse = await pluginService.runHookPipeline({
         hook: 'onProjectOpen',
         payload: {
@@ -83,6 +91,17 @@ export function registerProjectHandlers(
       })
       return response
     }
+  )
+
+  ipcMain.handle('project:refresh', async (_event, payload: IpcContractMap['project:refresh']['request']) =>
+    projectService.refreshProject(payload)
+  )
+
+  ipcMain.handle(
+    'project:loadDocuments',
+    async (_event, { projectPath }: IpcContractMap['project:loadDocuments']['request']): Promise<LoadDocumentsResponse> => ({
+      documents: (await projectService.loadDocuments(projectPath)).documents
+    })
   )
 
   ipcMain.handle(
@@ -314,6 +333,7 @@ export function registerProjectHandlers(
     async (_event, payload: IpcContractMap['project:archive']['request']) => {
       const response = await projectService.archiveProject(payload)
       await appSettingsService.archiveProject(payload.projectPath, response.projectPath)
+      await assistantAccess.set(payload.projectPath, 'off')
       return response
     }
   )
@@ -332,6 +352,7 @@ export function registerProjectHandlers(
     async (_event, payload: IpcContractMap['project:delete']['request']) => {
       const response = await projectService.deleteProject(payload)
       await appSettingsService.removeProject(payload.projectPath)
+      await assistantAccess.set(payload.projectPath, 'off')
       return response
     }
   )
@@ -341,7 +362,7 @@ export function registerProjectHandlers(
   )
 
   ipcMain.handle('media:normalizeExternalImages', async (_event, payload: IpcContractMap['media:normalizeExternalImages']['request']) =>
-    normalizeExternalImages(projectService, payload)
+    projectLock.run(payload.projectPath, () => normalizeExternalImages(projectService, payload))
   )
 
   const expertTools = new ExpertToolsService(historyService)

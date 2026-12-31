@@ -556,6 +556,24 @@ export const manualDeDE: ManualContent = {
         'Ändern sich die Dateien eines installierten Plugins, führt Pecie es nicht mehr aus, bis Sie es erneut installieren.'
       ]
     },
+    aiAssistants: {
+      title: 'KI-Assistenten',
+      summary:
+        'Ein Assistent wie Claude oder Codex kann über MCP an einem Projekt arbeiten, wenn Sie das möchten. Alles ist aus, bis Sie ein Projekt freigeben.',
+      steps: [
+        'Öffnen Sie {ui.settings} und wählen Sie {ui.assistantsTitle}.',
+        'Wählen Sie neben dem Projekt {ui.assistantsRead} oder {ui.assistantsWrite}.',
+        'Wählen Sie unter {ui.assistantsConnect} Ihren Assistenten und kopieren Sie den Text. Für Claude Code führen Sie ihn in einem Terminal aus; bei den anderen fügen Sie ihn in ihre Konfigurationsdatei ein und starten sie neu.',
+        'Fragen Sie den Assistenten etwas zum Projekt, zum Beispiel welche Seiten noch geprüft werden müssen.'
+      ],
+      tips: [
+        'Alles geschieht auf diesem Computer: Pecie öffnet keine Verbindung. Der Assistent startet den Server von Pecie, auch wenn Pecie geschlossen ist. Was er liest, wird an das Unternehmen gesendet, das ihn betreibt.',
+        'Mit {ui.assistantsWrite} kann er Seiten hinzufügen, ihren Text und ihre Details ändern, Meilensteine anlegen und mit den Profilen des Projekts exportieren. Er kann nichts löschen oder verschieben und keine exportierte Datei ersetzen.',
+        'Die {ui.timelineTitle} behält eine Version von vor seiner ersten Änderung und eine nach jeder Änderung an einem Text. So können Sie vergleichen und zurückgehen.',
+        'Ändert er die Seite, an der Sie gerade schreiben, bleibt Ihr Text; seine Version ist in der {ui.timelineTitle}.',
+        'Wählen Sie {ui.assistantsOff}, und der Assistent verliert sofort den Zugriff.'
+      ]
+    },
     templatePacks: {
       title: 'Vorlagenpakete',
       summary:

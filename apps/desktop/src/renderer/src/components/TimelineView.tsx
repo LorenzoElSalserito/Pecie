@@ -52,7 +52,7 @@ export function TimelineView({
 
       <div className="timeline-view-shell">
         <div className="timeline-view-sidebar">
-          <section aria-label={t(locale, 'timelineTitle')} className="context-card context-card--soft timeline-view-card">
+          <section className="context-card context-card--soft timeline-view-card">
             <div className="context-card__actions">
               <Button
                 data-tutorial-id="timeline-compare-previous"
@@ -144,7 +144,8 @@ export function TimelineView({
           </section>
         </div>
 
-        <div className="timeline-view-main">
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard (WCAG 2.1.1) */}
+        <div aria-label={t(locale, 'timelineTitle')} className="timeline-view-main" role="region" tabIndex={0}>
           {timelineLoading ? (
             <p>{t(locale, 'timelineLoading')}</p>
           ) : timeline && renderWindow.groups.length > 0 ? (

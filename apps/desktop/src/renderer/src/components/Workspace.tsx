@@ -11,11 +11,15 @@ import type {
   ResearchNoteRecord,
   RestoreDocumentResponse
 } from '@pecie/schemas'
+import { countWords } from '@pecie/domain'
 import { Button, Icon } from '@pecie/ui'
 
+import { externalChangeMessage } from '../hooks/external-document-change'
+import { useAssistantChanges } from '../hooks/useAssistantChanges'
 import { useBinderSelection } from '../hooks/useBinderSelection'
 import { t } from '../i18n'
-import { savePendingText } from '../hooks/pending-saves'
+import { savePendingText, writePage } from '../hooks/pending-saves'
+import { useLeaving } from '../hooks/useLeaving'
 import { BinderPanel } from './BinderPanel'
 import { ContextPanel } from './ContextPanel'
 import { CorkboardView } from './CorkboardView'
@@ -29,12 +33,15 @@ import { ResearchView } from './ResearchView'
 import { ResizeHandle } from './ResizeHandle'
 import { ScriveningsView } from './ScriveningsView'
 import { TimelineView } from './TimelineView'
-import type { PageMarkersSummary, WorkspaceDocumentSummary, WorkspaceProps, WorkspaceViewMode } from './types'
+import type { AbsorbSupportNode, PageMarkersSummary, WorkspaceDocumentSummary, WorkspaceProps, WorkspaceViewMode } from './types'
 import { WorkspaceHeader } from './WorkspaceHeader'
-import { getWordCount, computeBacklinks, describeError, flattenVisibleNodes, timelineEventLabel, wikiLinkTargets } from './utils'
+import { computeBacklinks, describeError, flattenVisibleNodes, timelineEventLabel, wikiLinkTargets } from './utils'
 
 const DEFAULT_BINDER_WIDTH = 280
 const DEFAULT_CONTEXT_WIDTH = 300
+/** Up to these widths a side panel is a drawer over the page (`workspace.css`). */
+const BINDER_IS_DRAWER = '(max-width: 1023px)'
+const CONTEXT_IS_DRAWER = '(max-width: 1279px)'
 const MIN_PANEL_WIDTH = 200
 const MAX_PANEL_WIDTH = 480
 const DEFAULT_REFERENCE_WIDTH = 480
@@ -310,41 +317,24 @@ export function Workspace({
   }, [refreshResearchGraph, refreshResearchNotes, refreshResearchPdfLibrary])
 
   const refreshDocumentSummaries = useCallback(async () => {
-    const documentNodes = project.binder.nodes.filter(
-      (node): node is typeof node & { documentId: string; path: string } =>
-        node.type === 'document' && typeof node.documentId === 'string' && typeof node.path === 'string'
+    const { documents } = await window.pecie.invokeSafe('project:loadDocuments', { projectPath: project.projectPath })
+    setDocumentSummaries(
+      documents.map(({ binderNodeId, documentId, title, path, frontmatter, body }) => ({
+        nodeId: binderNodeId,
+        documentId,
+        title,
+        path,
+        status: typeof frontmatter.status === 'string' ? frontmatter.status : 'draft',
+        tags: Array.isArray(frontmatter.tags) ? frontmatter.tags.filter((tag): tag is string => typeof tag === 'string') : [],
+        summary: typeof frontmatter.summary === 'string' ? frontmatter.summary : '',
+        includeInExport: typeof frontmatter.includeInExport === 'boolean' ? frontmatter.includeInExport : true,
+        updatedAt: typeof frontmatter.updatedAt === 'string' ? frontmatter.updatedAt : '',
+        wordCount: countWords(body),
+        body
+      }))
     )
-    const loadedDocuments = await Promise.all(
-      documentNodes.map(async (node) => {
-        const response = await window.pecie.invokeSafe('document:load', {
-          projectPath: project.projectPath,
-          documentId: node.documentId
-        })
-        const tags = Array.isArray(response.document.frontmatter.tags)
-          ? response.document.frontmatter.tags.filter((tag): tag is string => typeof tag === 'string')
-          : []
-        const status = typeof response.document.frontmatter.status === 'string' ? response.document.frontmatter.status : 'draft'
-        const summary = typeof response.document.frontmatter.summary === 'string' ? response.document.frontmatter.summary : ''
-        const includeInExport =
-          typeof response.document.frontmatter.includeInExport === 'boolean' ? response.document.frontmatter.includeInExport : true
-        const updatedAt = typeof response.document.frontmatter.updatedAt === 'string' ? response.document.frontmatter.updatedAt : ''
-        const wordCount = response.document.body.trim() ? response.document.body.trim().split(/\s+/).length : 0
-        return {
-          nodeId: node.id,
-          documentId: node.documentId,
-          title: response.document.title,
-          path: response.document.path,
-          status,
-          tags,
-          summary,
-          includeInExport,
-          updatedAt,
-          wordCount,
-          body: response.document.body
-        }
-      })
-    )
-    setDocumentSummaries(loadedDocuments)
+    // A page added or moved is a new list of pages.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.binder.nodes, project.projectPath])
 
   useEffect(() => {
@@ -359,15 +349,26 @@ export function Workspace({
     }
   }, [])
 
+  useAssistantChanges(project.projectPath, ({ binder, project: metadata }) => {
+    if (!openRef.current) return
+    onProjectChange({ ...project, binder, project: metadata })
+    void refreshTimeline()
+    void refreshResearchNotes()
+  })
+
+  // A save or a command may end after other changes to the project: they stay.
+  const projectRef = useRef(project)
+  projectRef.current = project
   const handleDocumentSaved = useCallback(
     (document: DocumentRecord) => {
       // The last save may end after the project was closed: it must not open it again.
       if (!openRef.current) return
+      const latest = projectRef.current
       onProjectChange({
-        ...project,
+        ...latest,
         binder: {
-          ...project.binder,
-          nodes: project.binder.nodes.map((node) => (node.documentId === document.documentId ? { ...node, title: document.title } : node))
+          ...latest.binder,
+          nodes: latest.binder.nodes.map((node) => (node.documentId === document.documentId ? { ...node, title: document.title } : node))
         }
       })
       setDocumentSummaries((current) =>
@@ -387,14 +388,14 @@ export function Workspace({
                     ? document.frontmatter.includeInExport
                     : item.includeInExport,
                 updatedAt: typeof document.frontmatter.updatedAt === 'string' ? document.frontmatter.updatedAt : item.updatedAt,
-                wordCount: getWordCount(document.body),
+                wordCount: countWords(document.body),
                 body: document.body
               }
             : item
         )
       )
     },
-    [onProjectChange, project]
+    [onProjectChange]
   )
 
   const writingHubNodes = useMemo(
@@ -443,13 +444,34 @@ export function Workspace({
     }
   }, [locale, onNotify, project.projectPath, refreshDocumentSummaries])
 
-  const openNodeInEditor = useCallback(
-    (nodeId: string) => {
-      setSelectedId(nodeId)
-      setWorkspaceView('editor')
+  /** A source opened from a drawer would stay under it. */
+  const openReference = useCallback((attachment: AttachmentRecord) => {
+    setReferenceAttachment(attachment)
+    if (window.matchMedia(BINDER_IS_DRAWER).matches) setBinderCollapsed(true)
+    if (window.matchMedia(CONTEXT_IS_DRAWER).matches) setContextCollapsed(true)
+  }, [])
+
+  // Two drawers together would hide the page, so opening one closes the other.
+  const toggleBinder = (): void => {
+    if (binderCollapsed && window.matchMedia(BINDER_IS_DRAWER).matches) setContextCollapsed(true)
+    setBinderCollapsed(!binderCollapsed)
+  }
+  const toggleContext = (): void => {
+    if (contextCollapsed && window.matchMedia(BINDER_IS_DRAWER).matches) setBinderCollapsed(true)
+    setContextCollapsed(!contextCollapsed)
+  }
+
+  /** Another view reads the pages from the disk: the words typed in this one must be there first. */
+  const leaveView = useLeaving(locale, onNotify, 'pendingTextNotSavedOnLeave')
+  const changeView = useCallback(
+    async (view: WorkspaceViewMode, nodeId?: string): Promise<void> => {
+      if (!(await leaveView())) return
+      if (nodeId) setSelectedId(nodeId)
+      setWorkspaceView(view)
     },
-    [setSelectedId]
+    [leaveView, setSelectedId]
   )
+  const openNodeInEditor = useCallback((nodeId: string) => void changeView('editor', nodeId), [changeView])
 
   const showExternalImagesNotice = Boolean(externalImages && !externalImages.dismissed && !preferences.focusMode)
 
@@ -570,6 +592,23 @@ export function Workspace({
     return saved
   }, [locale, onNotify])
 
+  /** Joins a note to a page on the disk and hands the page to the editors that show it. */
+  const joinNote: AbsorbSupportNode = async (note) => {
+    if (!(await requireSavedText())) return null
+    try {
+      const response = await writePage(project.projectPath, () => window.pecie.invokeSafe('binder:absorb-node', { projectPath: project.projectPath, ...note }))
+      if (!openRef.current) return null
+      onProjectChange({ ...projectRef.current, binder: response.binder })
+      highlightIngestedDocument(note.targetDocumentId)
+      void refreshResearchGraph()
+      onNotify(t(locale, 'noteMergedIntoDocument'), 'success')
+      return response
+    } catch (error) {
+      onNotify(describeError(locale, error, 'noteMergeFailed'), 'error')
+      return null
+    }
+  }
+
   const handleOpenRestorePreview = useCallback(
     async (timelineEventId: string) => {
       if (!selectedNode?.documentId || !(await requireSavedText())) {
@@ -683,7 +722,7 @@ export function Workspace({
         onOpenAttachment={(relativePath) => {
           const attachment = attachments.find((entry) => entry.relativePath === relativePath)
           if (attachment) {
-            setReferenceAttachment(attachment)
+            openReference(attachment)
           }
           setIsGlobalSearchOpen(false)
         }}
@@ -802,10 +841,10 @@ export function Workspace({
         onOpenShare={onOpenShare}
         onOpenSettings={onOpenSettings}
         onOpenExpertTools={appSettings.expertModeEnabled ? () => setExpertToolsOpen(true) : undefined}
-        onChangeWorkspaceView={setWorkspaceView}
+        onChangeWorkspaceView={(view) => void changeView(view)}
         onSelectNode={setSelectedId}
-        onToggleBinder={() => setBinderCollapsed((current) => !current)}
-        onToggleContext={() => setContextCollapsed((current) => !current)}
+        onToggleBinder={toggleBinder}
+        onToggleContext={toggleContext}
         project={project}
         selectedNode={selectedNode}
         workspaceView={workspaceView}
@@ -840,35 +879,16 @@ export function Workspace({
           dirtyDocumentId={dirtyDocumentId}
           collapsed={binderCollapsed}
           locale={locale}
-          onAbsorbSupportNode={async ({ sourceNodeId, targetDocumentId, insertion, offset }) => {
-            const response = await window.pecie.invokeSafe('binder:absorb-node', {
-              projectPath: project.projectPath,
-              sourceNodeId,
-              targetDocumentId,
-              insertion,
-              offset
-            })
-            onProjectChange({
-              ...project,
-              binder: response.binder
-            })
-            const targetNode = response.binder.nodes.find((node) => node.documentId === targetDocumentId)
-            if (targetNode) {
-              setSelectedId(targetNode.id)
-              highlightIngestedDocument(targetDocumentId)
-            }
-            onNotify(t(locale, 'noteMergedIntoDocument'), 'success')
-            return response
-          }}
+          onAbsorbSupportNode={joinNote}
           countIncomingTextLinks={countIncomingTextLinks}
           onBinderChange={(binder) => {
             onProjectChange({ ...project, binder })
             void refreshResearchGraph()
           }}
           onImportAttachments={importAttachments}
-          onOpenAttachment={setReferenceAttachment}
+          onOpenAttachment={openReference}
           onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
-          onToggleCollapsed={() => setBinderCollapsed((current) => !current)}
+          onToggleCollapsed={toggleBinder}
           project={project}
           projectTitle={project.manifest.title}
           selectedId={selectedId}
@@ -896,26 +916,7 @@ export function Workspace({
             ingestedDocumentId={ingestedDocumentId}
             locale={locale}
             onImportAttachments={importAttachments}
-            onAbsorbSupportNode={
-              selectedNode?.documentId
-                ? async ({ sourceNodeId, targetDocumentId, insertion, offset }) => {
-                    const response = await window.pecie.invokeSafe('binder:absorb-node', {
-                      projectPath: project.projectPath,
-                      sourceNodeId,
-                      targetDocumentId,
-                      insertion,
-                      offset
-                    })
-                    onProjectChange({
-                      ...project,
-                      binder: response.binder
-                    })
-                    highlightIngestedDocument(targetDocumentId)
-                    onNotify(t(locale, 'noteMergedIntoDocument'), 'success')
-                    return response.targetDocument
-                  }
-                : undefined
-            }
+            onAbsorbSupportNode={joinNote}
             onBodySnapshot={setEditorSnapshot}
             onDocumentSaved={handleDocumentSaved}
             onManualSaved={() => {
@@ -923,8 +924,9 @@ export function Workspace({
               void refreshTimeline()
               void refreshDocumentSummaries()
             }}
-            onExternalDocumentChange={(outcome) => {
-              onNotify(t(locale, outcome === 'reloaded' ? 'documentUpdatedByPlugin' : 'pluginChangeKeptLocal'), 'info')
+            onExternalDocumentChange={(outcome, source, otherPage) => {
+              const message = t(locale, externalChangeMessage(outcome, source))
+              onNotify(otherPage ? `${otherPage}: ${message}` : message, 'info')
               void refreshDocumentSummaries()
             }}
             onPreferencesChange={setPreferences}
@@ -1031,11 +1033,9 @@ export function Workspace({
           <ScriveningsView
             documents={binderOrderedDocuments}
             locale={locale}
-            onOpenInEditor={(nodeId) => {
-              setSelectedId(nodeId)
-              setWorkspaceView('editor')
-            }}
+            onOpenInEditor={openNodeInEditor}
             onSaveDocument={handleSaveScriveningsDocument}
+            projectPath={project.projectPath}
             scopeDocumentIds={scriveningsDocuments.map((item) => item.documentId)}
             selectedNodeId={selectedNode?.id ?? null}
             title={selectedNode?.title ?? project.manifest.title}
@@ -1078,11 +1078,11 @@ export function Workspace({
             maxAttachmentSizeBytes={maxAttachmentSizeBytes}
             onImportAttachments={() => importAttachments()}
             onDefaultCitationProfileChange={handleDefaultCitationProfileChange}
-            onOpenTimelineWorkspace={() => setWorkspaceView('timeline')}
+            onOpenTimelineWorkspace={() => void changeView('timeline')}
             onOpenAttachment={(absolutePath) => {
               const attachment = attachments.find((entry) => entry.absolutePath === absolutePath) ?? null
               if (attachment) {
-                setReferenceAttachment(attachment)
+                openReference(attachment)
               }
             }}
             onOpenAttachmentsDirectory={() => {
@@ -1102,15 +1102,12 @@ export function Workspace({
               })
               handleDocumentSaved(response.document)
             }}
-            onOpenBacklinkPage={(nodeId) => {
-              setSelectedId(nodeId)
-              setWorkspaceView('editor')
-            }}
+            onOpenBacklinkPage={openNodeInEditor}
             onOpenResearchNote={(noteId) => {
               setSelectedResearchNoteId(noteId)
-              setWorkspaceView('research')
+              void changeView('research')
             }}
-            onToggleCollapsed={() => setContextCollapsed((current) => !current)}
+            onToggleCollapsed={toggleContext}
             project={project}
             selectedNode={selectedNode}
             pageMarkersSummary={pageMarkersSummary}

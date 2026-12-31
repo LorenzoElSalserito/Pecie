@@ -8,6 +8,7 @@ export const USER_ERROR_CODES = [
   'project-structure-unavailable',
   'policy-publishers',
   'project-extension-required',
+  'project-busy',
   'node-folder-only',
   'transfer-notes-only',
   'document-not-found',

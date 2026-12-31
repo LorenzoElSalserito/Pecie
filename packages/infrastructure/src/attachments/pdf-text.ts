@@ -2,6 +2,9 @@ type PdfJsModule = typeof import('pdfjs-dist/legacy/build/pdf.mjs')
 
 let pdfjsPromise: Promise<PdfJsModule> | null = null
 
+/** pdf.js names these browser classes while it loads. Only drawing uses them, and here pages are only read. */
+const DRAWING_CLASSES = ['DOMMatrix', 'ImageData', 'Path2D']
+
 /**
  * Loads pdf.js for the main process. Node has no Web Workers, so pdf.js runs its "fake worker" on the
  * main thread and, by default, imports `./pdf.worker.mjs` next to its own file: that file does not exist
@@ -10,6 +13,9 @@ let pdfjsPromise: Promise<PdfJsModule> | null = null
  */
 function loadPdfJs(): Promise<PdfJsModule> {
   pdfjsPromise ??= (async () => {
+    for (const name of DRAWING_CLASSES) {
+      if (!(name in globalThis)) Object.defineProperty(globalThis, name, { value: class {}, configurable: true, writable: true })
+    }
     const [pdfjs, worker] = await Promise.all([
       import('pdfjs-dist/legacy/build/pdf.mjs'),
       import('pdfjs-dist/legacy/build/pdf.worker.mjs')
@@ -43,6 +49,8 @@ export async function extractPdfText(data: Buffer, maxPages = Number.POSITIVE_IN
           .join(' ')
       )
       page.cleanup()
+      // The main process also answers the window: a long file must not keep it waiting.
+      await new Promise((resolve) => setImmediate(resolve))
     }
     return pageTexts.join('\n\n').trim()
   } finally {

@@ -6,6 +6,9 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
+import { OPENED_BY_NAME } from './lib/linux-libraries.mjs'
+import { HOMEPAGE } from './linux-files.mjs'
+
 const execFileAsync = promisify(execFile)
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDirectory, '..')
@@ -14,10 +17,12 @@ const repoRoot = path.resolve(scriptDirectory, '..')
 // apps/desktop/forge.config.cjs: the .deb is the only input of this conversion.
 const PACKAGE_NAME = 'pecie'
 const INSTALL_PREFIX = `/usr/lib/${PACKAGE_NAME}`
-const PACKAGE_OWNED_DIRECTORY_ROOTS = [INSTALL_PREFIX, `/usr/share/doc/${PACKAGE_NAME}`]
+const LICENSE_DIRECTORY = `/usr/share/licenses/${PACKAGE_NAME}`
+const PACKAGE_OWNED_DIRECTORY_ROOTS = [INSTALL_PREFIX, `/usr/share/doc/${PACKAGE_NAME}`, LICENSE_DIRECTORY]
+// Of interest to Debian only.
+const DEBIAN_ONLY = ['/usr/share/lintian/', `/usr/share/doc/${PACKAGE_NAME}/copyright`]
 const SUMMARY = 'Libre & Professional Editorial Studio'
 const LICENSE = 'AGPL-3.0-only'
-const HOMEPAGE = 'https://github.com/lorenzodm/pecie'
 const PACKAGER = 'Lorenzo DM'
 
 const elfMagic = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
@@ -155,7 +160,7 @@ function rewriteSpec(spec, bundledLibraryNames, rpmDir) {
   }
   updated = updated.replace(/^%define _rpmdir .*$/m, `%define _rpmdir ${rpmDir}`)
 
-  updated = updated.replace(/^(Vendor:.*)$/m, `$1\nPackager: ${PACKAGER}\nURL: ${HOMEPAGE}`)
+  updated = updated.replace(/^(Vendor:.*)$/m, `$1\nPackager: ${PACKAGER}\nURL: ${HOMEPAGE}\nRequires: ${OPENED_BY_NAME}()(64bit)`)
 
   // alien emits every directory from the Debian archive as `%dir`. That makes the
   // RPM own shared FHS directories such as /usr/share/applications and
@@ -165,6 +170,9 @@ function rewriteSpec(spec, bundledLibraryNames, rpmDir) {
   // explicitly listed and therefore stay in the payload.
   updated = updated
     .split('\n')
+    .filter((line) => !DEBIAN_ONLY.some((start) => line.replace(/^%dir /, '').startsWith(`"${start}`)))
+    // An update must not switch off what the person turned on.
+    .map((line) => line.replace(/^%config "/, '%config(noreplace) "'))
     .filter((line) => {
       if (!line.startsWith('%dir ')) return true
       const match = /^%dir "(\/[^"\n]+)"$/.exec(line)
@@ -177,6 +185,10 @@ function rewriteSpec(spec, bundledLibraryNames, rpmDir) {
       )
     })
     .join('\n')
+
+  const list = '%files\n'
+  if (!updated.includes(list)) throw new Error('build-rpm: alien spec has no %files section')
+  updated = updated.replace(list, `${list}%dir "${LICENSE_DIRECTORY}"\n%license "${LICENSE_DIRECTORY}/LICENSE"\n`)
 
   const macros = buildDependencyMacros(bundledLibraryNames).join('\n')
   const descriptionIndex = updated.indexOf('%description')
@@ -305,6 +317,10 @@ export async function buildRpm(debPath) {
       throw new Error(`build-rpm: alien produced no spec file in ${buildRoot}`)
     }
     const specPath = path.join(buildRoot, specName)
+
+    for (const entry of DEBIAN_ONLY) await rm(path.join(buildRoot, entry), { recursive: true, force: true })
+    await mkdir(path.join(buildRoot, LICENSE_DIRECTORY), { recursive: true })
+    await fs.promises.copyFile(path.join(repoRoot, 'LICENSE'), path.join(buildRoot, LICENSE_DIRECTORY, 'LICENSE'))
 
     const payloadRoot = path.join(buildRoot, INSTALL_PREFIX.replace(/^\//, ''))
     const bundledLibraryNames = await collectBundledLibraryNames(payloadRoot)

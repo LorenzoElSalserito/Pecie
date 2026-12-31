@@ -11,6 +11,7 @@
 //   - the Electron runtime starts in Node mode, loads the native SQLite module and enforces the Node
 //     permission model the plugin host depends on
 //   - the app itself starts and its renderer reaches the settings bootstrap
+//   - the server for AI assistants answers from the shipped runtime
 //   - on Windows, the uninstaller removes the app
 //
 // Usage: node scripts/certify-windows-macos-artifacts.mjs [--skip-gui]
@@ -27,6 +28,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 import { permissionFlag } from './certify-linux-artifacts.mjs'
+import { copyServerCode, smokeAssistantServer } from './lib/assistant-server-smoke.mjs'
 import { assertNoUnresolvedSharedObjects } from './lib/export-runtime-integrity.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -50,21 +52,9 @@ export function expectedInstaller(version, buildRoot = path.join(repoRoot, 'buil
   return path.join(buildRoot, 'windows', `pecie-${version}-Setup.exe`)
 }
 
-/** The disk image written by the dmg maker. Its name carries no version, so exactly one must be there. */
-export async function findDiskImage(buildRoot = path.join(repoRoot, 'build/desktop')) {
-  const makeRoot = path.join(buildRoot, 'forge/make')
-  const images = []
-  const walk = async (directory) => {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const full = path.join(directory, entry.name)
-      if (entry.isDirectory()) await walk(full)
-      else if (entry.name.endsWith('.dmg')) images.push(full)
-    }
-  }
-  if (await exists(makeRoot)) await walk(makeRoot)
-  if (images.length === 0) throw new Error(`no disk image under ${makeRoot}`)
-  if (images.length > 1) throw new Error(`more than one disk image under ${makeRoot}: ${images.join(', ')}`)
-  return images[0]
+/** The disk image the dmg maker writes for this version and processor type. */
+export function expectedDiskImage(version, arch, buildRoot = path.join(repoRoot, 'build/desktop')) {
+  return path.join(buildRoot, 'forge/make', `pecie-${version}-${arch}.dmg`)
 }
 
 /**
@@ -284,6 +274,25 @@ export async function checkElectronRuntime(layout, homeDirectory, version, elect
   return `Electron ${report.electron} (Node ${report.node}) runs relocated, app ${report.appVersion}, native SQLite, permission model enforced`
 }
 
+/** The server the app offers to AI assistants. Starting the app installs it; without that check it is copied the same way. */
+async function checkAssistantServer(layout, homeDirectory, version) {
+  const server = path.join(homeDirectory, '.pecie/mcp/pecie-mcp.cjs')
+  if (!(await exists(server))) {
+    await run(layout.executable, ['-e', copyServerCode(path.join(layout.resources, 'app.asar'), server)], homeDirectory, { ELECTRON_RUN_AS_NODE: '1' })
+  }
+  return smokeAssistantServer({
+    homeDirectory,
+    version,
+    start: (args, env) =>
+      spawn(layout.executable, args, {
+        env: checkedEnvironment(process.env, process.platform, { HOME: homeDirectory, ...env }),
+        cwd: homeDirectory,
+        stdio: 'pipe',
+        windowsHide: true
+      })
+  })
+}
+
 async function sessionLogs(directories) {
   const files = []
   for (const directory of directories) {
@@ -362,6 +371,7 @@ async function certify(context, workDirectory, homeDirectory) {
     results.push(await checkExportRuntime(layout, homeDirectory))
     results.push(await checkElectronRuntime(layout, homeDirectory, context.version, context.electronVersion))
     if (!context.skipGui) results.push(await checkGuiLaunch(layout, homeDirectory))
+    results.push(await checkAssistantServer(layout, homeDirectory, context.version))
     results.push(await uninstallWindows(appRoot))
   } else {
     const appRoot = await extractMac(context.artifact, workDirectory)
@@ -371,6 +381,7 @@ async function certify(context, workDirectory, homeDirectory) {
     results.push(await checkExportRuntime(layout, homeDirectory))
     results.push(await checkElectronRuntime(layout, homeDirectory, context.version, context.electronVersion))
     if (!context.skipGui) results.push(await checkGuiLaunch(layout, homeDirectory))
+    results.push(await checkAssistantServer(layout, homeDirectory, context.version))
   }
   return results
 }
@@ -388,7 +399,7 @@ async function main() {
 
   let artifact
   try {
-    artifact = platform === 'win32' ? expectedInstaller(version) : await findDiskImage()
+    artifact = platform === 'win32' ? expectedInstaller(version) : expectedDiskImage(version, process.arch)
     if (!(await exists(artifact))) throw new Error(`${artifact} is missing`)
   } catch (error) {
     process.exitCode = 1

@@ -213,7 +213,7 @@ export function GuideCenterDialog({
                             <p>{item.description}</p>
                           </div>
                           <div className={`guide-example-pair${item.rendered === false ? ' guide-example-pair--source' : ''}`}>
-                            <CopyableSnippet code={item.snippet} />
+                            <CopyableSnippet code={item.snippet} locale={locale} />
                             {item.rendered === false ? null : (
                               <div
                                 className="guide-example-rendered"

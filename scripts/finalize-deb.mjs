@@ -7,7 +7,9 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { assertNoSymlinks, assertNoUnresolvedSharedObjects } from './lib/export-runtime-integrity.mjs'
-import { buildDebianChangelog, packageName, paths, readJson } from './lib/release-meta.mjs'
+import { debianDepends, requirementsOf } from './lib/linux-libraries.mjs'
+import { buildDebianChangelog, maintainer, packageName, paths, readJson } from './lib/release-meta.mjs'
+import { DESKTOP_FILE, desktopEntry, HOMEPAGE, installLinuxFiles } from './linux-files.mjs'
 
 const scriptPath = fileURLToPath(import.meta.url)
 const repoRoot = path.resolve(path.dirname(scriptPath), '..')
@@ -80,20 +82,31 @@ function installDocumentation(rootDir, version) {
 }
 
 function buildCopyright() {
-  const license = fs.readFileSync(path.join(repoRoot, 'LICENSE'), 'utf8')
-  if (!license.includes('GNU AFFERO GENERAL PUBLIC LICENSE') || !license.includes('Version 3')) {
-    const body = license.split('\n').map((line) => line ? ` ${line}` : ' .').join('\n')
-    return `Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Pecie\nUpstream-Contact: Lorenzo DM <commercial.lorenzodm@gmail.com>\nSource: https://github.com/lorenzodm/pecie\n\nFiles: *\nCopyright: 2026 Lorenzo DM <commercial.lorenzodm@gmail.com>\nLicense: Custom\n${body}\n`
-  }
-  return `Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Pecie\nUpstream-Contact: Lorenzo DM <commercial.lorenzodm@gmail.com>\nSource: https://github.com/lorenzodm/pecie\n\nFiles: *\nCopyright: 2026 Lorenzo DM <commercial.lorenzodm@gmail.com>\nLicense: AGPL-3+\n\nLicense: AGPL-3+\n Pecie is free software: you can redistribute it and/or modify it under the\n terms of the GNU Affero General Public License as published by the Free\n Software Foundation, version 3 or any later version.\n .\n On Debian systems, the complete text of the GNU Affero General Public License\n version 3 can be found in /usr/share/common-licenses/AGPL-3.\n`
+  const { license } = readJson(paths.desktopPackage)
+  const text = fs.readFileSync(path.join(repoRoot, 'LICENSE'), 'utf8').trimEnd()
+  if (license !== 'AGPL-3.0-only' || !text.includes('GNU AFFERO GENERAL PUBLIC LICENSE')) throw new Error(`finalize-deb: LICENSE and "${license}" do not match`)
+  // Debian has no AGPL among its common licences: the package carries the whole text.
+  const body = text.split('\n').map((line) => (line.trim() ? ` ${line}` : ' .')).join('\n')
+  return `Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Pecie\nUpstream-Contact: ${maintainer}\nSource: ${HOMEPAGE}\n\nFiles: *\nCopyright: 2026 ${maintainer}\nLicense: AGPL-3\n${body}\n`
 }
 
+const LINTIAN_OVERRIDES = `# Chromium's sandbox helper: it works where the system refuses user namespaces to applications.
+pecie: elevated-privileges 4755 root/root [usr/lib/pecie/chrome-sandbox]
+# The official Electron build bundles these libraries and is shipped as it is.
+pecie: embedded-library * [usr/lib/pecie/*]
+pecie: unstripped-binary-or-object [usr/lib/pecie/*]
+`
+
 function installDesktopAssets(rootDir) {
-  const pixmaps = path.join(rootDir, 'usr/share/pixmaps')
-  fs.mkdirSync(pixmaps, { recursive: true })
-  const icon = path.join(repoRoot, 'apps/desktop/src/renderer/src/asset/Icon.png')
-  if (!fs.existsSync(icon)) throw new Error(`finalize-deb: icona assente: ${icon}`)
-  fs.copyFileSync(icon, path.join(pixmaps, `${packageName}.png`))
+  // The maker puts one oversized picture here; menus and docks look for the standard sizes.
+  fs.rmSync(path.join(rootDir, 'usr/share/pixmaps'), { recursive: true, force: true })
+  installLinuxFiles(path.join(rootDir, 'usr'))
+  const menu = path.join(rootDir, 'usr/share/applications')
+  fs.mkdirSync(menu, { recursive: true })
+  fs.writeFileSync(path.join(menu, DESKTOP_FILE), desktopEntry())
+  const overrides = path.join(rootDir, 'usr/share/lintian/overrides')
+  fs.mkdirSync(overrides, { recursive: true })
+  fs.writeFileSync(path.join(overrides, packageName), LINTIAN_OVERRIDES)
   const autostart = path.join(rootDir, 'etc/xdg/autostart')
   fs.mkdirSync(autostart, { recursive: true })
   fs.writeFileSync(path.join(autostart, `${packageName}.desktop`), `[Desktop Entry]\nType=Application\nName=Pecie\nExec=/usr/bin/pecie %U\nIcon=pecie\nTerminal=false\nHidden=true\nNoDisplay=true\nX-GNOME-Autostart-enabled=false\n`)
@@ -102,19 +115,12 @@ function installDesktopAssets(rootDir) {
   if (conffiles.length) fs.writeFileSync(target, `${conffiles.join('\n')}\n`); else fs.rmSync(target, { force: true })
 }
 
-const relationAlternatives = {
-  'libgtk-3-0': 'libgtk-3-0t64 | libgtk-3-0', 'libatspi2.0-0': 'libatspi2.0-0t64 | libatspi2.0-0',
-  libasound2: 'libasound2t64 | libasound2', libuuid1: 'libuuid1t64 | libuuid1', libxss1: 'libxss1t64 | libxss1'
-}
-function rewriteRelations(value) {
-  return value.split(',').map((clause) => {
-    const alternatives = clause.split('|').map((item) => item.trim())
-    const names = new Set(alternatives.map((item) => /^([\w+.-]+)/.exec(item)?.[1]))
-    return alternatives.map((item) => {
-      const match = /^([\w+.-]+)(.*)$/.exec(item); const replacement = match && relationAlternatives[match[1]]
-      return replacement && !match[2].trim() && !names.has(`${match[1]}t64`) ? replacement : item
-    }).join(' | ')
-  }).join(', ')
+/** Used through the desktop, not linked: opening links, and the notifications of the system. */
+const DESKTOP_SERVICES = ['libnotify4', 'xdg-utils']
+
+/** Every library the programs look for, by the name of its package, and the glibc they were built for. */
+function declareDependencies(rootDir) {
+  return [...debianDepends(requirementsOf(path.join(rootDir, 'usr/lib', packageName))), ...DESKTOP_SERVICES].join(', ')
 }
 
 function normalizeControl(rootDir, version) {
@@ -124,11 +130,10 @@ function normalizeControl(rootDir, version) {
     if (match) { current = match[1]; fields.set(current, match[2]) } else if (/^[ \t]/.test(line) && current) fields.set(current, `${fields.get(current)}\n${line}`)
   }
   fields.delete('License'); fields.delete('Vendor')
-  fields.set('Package', packageName); fields.set('Version', version); fields.set('Maintainer', 'Lorenzo DM <commercial.lorenzodm@gmail.com>'); fields.set('Section', 'misc'); fields.set('Priority', 'optional')
-  for (const key of ['Depends', 'Pre-Depends', 'Recommends', 'Suggests', 'Enhances']) if (fields.has(key)) {
-    if (fields.get(key).includes('\n')) throw new Error(`finalize-deb: control field ${key} è multilinea`)
-    fields.set(key, rewriteRelations(fields.get(key)))
-  }
+  fields.set('Package', packageName); fields.set('Version', version); fields.set('Maintainer', maintainer); fields.set('Section', 'misc'); fields.set('Priority', 'optional')
+  // The maker lists libraries of old distributions and misses some of the ones in use.
+  for (const key of ['Recommends', 'Suggests', 'Enhances']) fields.delete(key)
+  fields.set('Depends', declareDependencies(rootDir)); fields.set('Homepage', HOMEPAGE)
   const description = normalizeDescription(fields.get('Description') || 'Pecie editorial writing studio'); fields.delete('Description')
   const order = ['Package', 'Version', 'Architecture', 'Maintainer', 'Installed-Size', 'Depends', 'Pre-Depends', 'Recommends', 'Suggests', 'Enhances', 'Section', 'Priority', 'Homepage']; const lines = []
   for (const key of order) if (fields.has(key)) { lines.push(`${key}: ${fields.get(key)}`); fields.delete(key) }

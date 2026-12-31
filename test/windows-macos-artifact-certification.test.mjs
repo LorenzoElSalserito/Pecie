@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -11,8 +11,8 @@ import { releaseScript } from '../scripts/dist-desktop.mjs'
 import {
   appLayout,
   checkedEnvironment,
+  expectedDiskImage,
   expectedInstaller,
-  findDiskImage,
   nsisInstallArguments
 } from '../scripts/certify-windows-macos-artifacts.mjs'
 
@@ -27,20 +27,12 @@ test('certification expects the installer of the current version', () => {
   assert.equal(expectedInstaller('1.2.3', '/build'), path.join('/build', 'windows', 'pecie-1.2.3-Setup.exe'))
 })
 
-test('certification finds exactly one disk image', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'pecie-dmg-test-'))
-  try {
-    await assert.rejects(findDiskImage(root), /no disk image/)
-    await mkdir(path.join(root, 'forge/make/zip/darwin/arm64'), { recursive: true })
-    await writeFile(path.join(root, 'forge/make/zip/darwin/arm64/pecie.zip'), '')
-    await writeFile(path.join(root, 'forge/make/pecie.dmg'), '')
-    assert.equal(await findDiskImage(root), path.join(root, 'forge/make/pecie.dmg'))
-    await mkdir(path.join(root, 'forge/make/old'), { recursive: true })
-    await writeFile(path.join(root, 'forge/make/old/pecie.dmg'), '')
-    await assert.rejects(findDiskImage(root), /more than one disk image/)
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+test('the disk image is named for the version and the processor type', () => {
+  assert.equal(expectedDiskImage('1.2.3', 'arm64', '/build'), path.join('/build', 'forge/make', 'pecie-1.2.3-arm64.dmg'))
+  const require = createRequire(import.meta.url)
+  const { makers } = require('../apps/desktop/forge.config.cjs')
+  const dmg = makers.find((maker) => maker.name === '@electron-forge/maker-dmg')
+  assert.equal(dmg.config.name, undefined, 'a fixed name would drop the version and the processor type from the file name')
 })
 
 test('the silent install puts the quoted install folder last', () => {

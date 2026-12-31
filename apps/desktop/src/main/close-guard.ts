@@ -13,9 +13,18 @@ export function saveTextBeforeClose(window: BrowserWindow): void {
   const contents = window.webContents
   let asking = false
   let mayClose = false
+  // A page can hold text, and answer, as soon as its document is there: its pictures and fonts may still be on their way.
+  let answers = false
+  contents.on('did-navigate', () => {
+    answers = false
+  })
+  contents.on('dom-ready', () => {
+    answers = true
+  })
 
   window.on('close', (event) => {
-    if (mayClose || contents.isDestroyed() || contents.isCrashed()) return
+    // A page not there yet has nothing to save, and nobody to answer.
+    if (mayClose || !answers || contents.isDestroyed() || contents.isCrashed()) return
     event.preventDefault()
     if (asking) return
     asking = true

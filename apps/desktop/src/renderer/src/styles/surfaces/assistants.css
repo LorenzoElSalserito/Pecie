@@ -1,0 +1,61 @@
+/* AI assistants: one card per project, with its access and, once shared, how to connect. */
+.assistants p {
+  margin: 0;
+}
+
+.assistants__list {
+  display: grid;
+  gap: var(--pecie-space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assistants__project {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pecie-space-sm) var(--pecie-space-lg);
+}
+
+.assistants__project > div:first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.assistants__setup summary {
+  width: fit-content;
+  padding: var(--pecie-space-xs) 0;
+  border-radius: var(--pecie-radius-sm);
+  color: var(--pecie-color-text);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.assistants__setup summary:hover {
+  color: var(--pecie-color-accent);
+}
+
+.assistants__setup summary:focus-visible {
+  outline: 2px solid var(--pecie-color-accent);
+  outline-offset: 2px;
+}
+
+.assistants__config {
+  display: grid;
+  justify-items: start;
+  gap: var(--pecie-space-sm);
+  margin-top: var(--pecie-space-sm);
+}
+
+.assistants__config .copyable-snippet {
+  width: 100%;
+  min-width: 0;
+}
+
+.assistants__config pre {
+  max-height: 14rem;
+  margin: 0;
+  overflow: auto;
+}

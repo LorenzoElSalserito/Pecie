@@ -71,6 +71,9 @@ export function toFtsQuery(query: string): string {
     .join(' ')
 }
 
+/** Files indexed by an earlier version are read again: the text of their PDFs never got in. */
+const INDEX_VERSION = 1
+
 export function initializeDerivedIndexDatabase(databasePath: string): void {
   withDatabase(databasePath, (database) => {
     database.exec(`
@@ -105,6 +108,9 @@ export function initializeDerivedIndexDatabase(databasePath: string): void {
     const documentColumns = database.prepare(`PRAGMA table_info(documents)`).all() as Array<{ name: string }>
     if (!documentColumns.some((column) => column.name === 'node_id')) {
       database.exec(`ALTER TABLE documents ADD COLUMN node_id TEXT NOT NULL DEFAULT ''`)
+    }
+    if (Number(database.pragma('user_version', { simple: true })) < INDEX_VERSION) {
+      database.exec(`DELETE FROM attachments; DELETE FROM attachments_fts; PRAGMA user_version = ${INDEX_VERSION};`)
     }
   })
 }
@@ -141,6 +147,14 @@ export function removeDerivedIndexDocument(databasePath: string, documentId: str
   withDatabase(databasePath, (database) => {
     database.prepare(`DELETE FROM documents WHERE document_id = ?`).run(documentId)
     database.prepare(`DELETE FROM documents_fts WHERE document_id = ?`).run(documentId)
+  })
+}
+
+/** When each indexed file was last changed, by its path in the project. */
+export function indexedAttachmentDates(databasePath: string): Map<string, string> {
+  return withDatabase(databasePath, (database) => {
+    const rows = database.prepare(`SELECT relative_path AS path, updated_at AS date FROM attachments`).all() as Array<{ path: string; date: string }>
+    return new Map(rows.map(({ path, date }) => [path, date]))
   })
 }
 

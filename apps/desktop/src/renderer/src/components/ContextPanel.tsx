@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
+import { countWords } from '@pecie/domain'
 import { Button, Icon, Select } from '@pecie/ui'
 
 import type { CitationLibraryDiagnostic, ListCitationProfilesResponse } from '@pecie/schemas'
@@ -16,9 +17,9 @@ import {
   formatSessionDuration,
   citationProfileLabel,
   formatTemplateLabel,
-  getWordCount,
   REVEAL_EDITOR_LINE_EVENT,
-  stringAccentColor
+  stringAccentColor,
+  wordCountText
 } from './utils'
 
 function CollapsibleSection({
@@ -135,7 +136,7 @@ export function ContextPanel({
     .filter((entry) => entry.author)
     .sort((left, right) => right.wordCount - left.wordCount)
 
-  const totalWords = getWordCount(draftBody)
+  const totalWords = countWords(draftBody)
   const outline = useMemo(() => extractDocumentOutline(draftBody), [draftBody])
   const outlineBaseLevel = outline.reduce((lowest, heading) => Math.min(lowest, heading.level), 6)
   const docCount = project.binder.nodes.filter((node) => node.type === 'document').length
@@ -249,14 +250,14 @@ export function ContextPanel({
             <p className="context-overview__session">
               <span>{sessionDuration || '0m'}</span>
               <span className={totalWords - sessionStartWords >= 0 ? 'editor-footer__session--positive' : 'editor-footer__session--negative'}>
-                {totalWords - sessionStartWords >= 0 ? '+' : ''}{totalWords - sessionStartWords} {t(locale, 'wordCount').toLowerCase()}
+                {totalWords - sessionStartWords >= 0 ? '+' : ''}{wordCountText(locale, totalWords - sessionStartWords)}
               </span>
               <span>{t(locale, 'sessionTouchedDocuments', { count: String(touchedDocumentIds.length) })}</span>
             </p>
             <dl className="context-stats">
               <div>
                 <dt>{t(locale, 'wordCount')}</dt>
-                <dd>{totalWords.toLocaleString()}</dd>
+                <dd>{totalWords.toLocaleString(locale)}</dd>
               </div>
               <div>
                 <dt>{t(locale, 'documents')}</dt>
@@ -298,7 +299,7 @@ export function ContextPanel({
                     <li key={entry.authorId}>
                       <span className="contribution-legend__dot" style={{ background: stringAccentColor(entry.author?.name ?? entry.authorId) }}></span>
                       <strong>{entry.author?.name}</strong>
-                      <span>{formatPercentage(entry.percentage)} · {entry.wordCount} {t(locale, 'wordCount').toLowerCase()}</span>
+                      <span>{formatPercentage(entry.percentage)} · {wordCountText(locale, entry.wordCount)}</span>
                     </li>
                   ))}
                 </ul>

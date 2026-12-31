@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { OrganizationPolicyReader, isPackAllowed, organizationPolicyFile } from './organization-policy'
+import { areAssistantsAllowed, OrganizationPolicyReader, isPackAllowed, organizationPolicyFile } from './organization-policy'
 
 let folder: string
 let file: string
@@ -71,6 +71,18 @@ describe('organisation policy', () => {
     ])
       expect(await statusOf(wrong), wrong.slice(0, 120)).toBe('unreadable')
     expect((await new OrganizationPolicyReader(folder).read()).status).toBe('unreadable')
+  })
+
+  it('keeps AI assistants out when told so, or when the file cannot be used', async () => {
+    const allowed = async (text: string): Promise<boolean> => {
+      await writeFile(file, text)
+      return areAssistantsAllowed(await new OrganizationPolicyReader(file).read())
+    }
+    expect(areAssistantsAllowed(await new OrganizationPolicyReader().read())).toBe(true)
+    expect(await allowed(rules())).toBe(true)
+    expect(await allowed(rules({ assistants: 'any' }))).toBe(true)
+    expect(await allowed(rules({ assistants: 'none' }))).toBe(false)
+    expect(await allowed(rules({ assistants: 'read' }))).toBe(false)
   })
 
   it.skipIf(process.platform === 'win32')('refuses a file that others than root can change', async () => {

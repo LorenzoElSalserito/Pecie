@@ -1,6 +1,6 @@
 {
   "name": "@pecie/pack-contract",
-  "version": "0.2.23",
+  "version": "0.2.24",
   "private": true,
   "description": "The template pack format of Pecie: manifest types, validators, version ranges and file checks.",
   "main": "src/index.ts",

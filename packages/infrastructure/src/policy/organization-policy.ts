@@ -5,7 +5,11 @@ import { parsePublisherKey, type PackSignatureStatus, type PublisherKeyFile } fr
 import type { OrganizationPolicySummary } from '@pecie/schemas'
 
 /** What the people who manage this computer decided for everyone who uses Pecie on it. */
-export type OrganizationPolicy = OrganizationPolicySummary & { publisherKeys: PublisherKeyFile[] }
+export type OrganizationPolicy = OrganizationPolicySummary & {
+  publisherKeys: PublisherKeyFile[]
+  /** There only when AI assistants are kept out. */
+  assistants?: 'none'
+}
 
 export const POLICY_FORMAT = 'pecie-policy'
 export const POLICY_FORMAT_VERSION = 1
@@ -18,7 +22,8 @@ const FIELDS = new Set([
   'templatePacks',
   'plugins',
   'allowOtherPublishers',
-  'publisherKeys'
+  'publisherKeys',
+  'assistants'
 ])
 
 const NO_POLICY: OrganizationPolicy = {
@@ -54,11 +59,12 @@ export function parseOrganizationPolicy(value: unknown): OrganizationPolicy | un
   if (file.format !== POLICY_FORMAT || file.formatVersion !== POLICY_FORMAT_VERSION) return undefined
   if (Object.keys(file).some((field) => !FIELDS.has(field))) return undefined
 
-  const { organization, templatePacks = 'any', plugins = 'any', allowOtherPublishers = true, publisherKeys = [] } = file
+  const { organization, templatePacks = 'any', plugins = 'any', allowOtherPublishers = true, publisherKeys = [], assistants = 'any' } = file
   if (typeof organization !== 'string' || !/^[^\s\p{C}][^\p{C}]{0,119}$/u.test(organization)) return undefined
   if (templatePacks !== 'any' && templatePacks !== 'verified') return undefined
   if (plugins !== 'any' && plugins !== 'verified' && plugins !== 'none') return undefined
   if (typeof allowOtherPublishers !== 'boolean') return undefined
+  if (assistants !== 'any' && assistants !== 'none') return undefined
   if (!Array.isArray(publisherKeys) || !publisherKeys.every((key) => parsePublisherKey(key))) return undefined
   return {
     status: 'active',
@@ -66,7 +72,8 @@ export function parseOrganizationPolicy(value: unknown): OrganizationPolicy | un
     templatePacks,
     plugins,
     allowOtherPublishers,
-    publisherKeys: publisherKeys as PublisherKeyFile[]
+    publisherKeys: publisherKeys as PublisherKeyFile[],
+    ...(assistants === 'none' ? { assistants } : {})
   }
 }
 
@@ -96,6 +103,11 @@ export class OrganizationPolicyReader {
     const { status, organization, templatePacks, plugins, allowOtherPublishers } = await this.read()
     return { status, organization, templatePacks, plugins, allowOtherPublishers }
   }
+}
+
+/** Whether the rules let AI assistants use the projects a person shares with them. */
+export function areAssistantsAllowed({ status, assistants }: OrganizationPolicy): boolean {
+  return status !== 'unreadable' && assistants !== 'none'
 }
 
 /** Whether the rules let a pack with this signature be used. */

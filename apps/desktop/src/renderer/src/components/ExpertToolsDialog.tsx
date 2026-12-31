@@ -128,7 +128,8 @@ export function ExpertToolsDialog({
         {tab === 'history' && history ? (
           <section aria-label={t(locale, 'expertTabHistory')} className="expert-tools__panel">
             <p className="muted-copy">{t(locale, 'expertHistoryIntro', { branch: history.branch ?? '—' })}</p>
-            <ol className="expert-history">
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard (WCAG 2.1.1) */}
+            <ol aria-label={t(locale, 'expertTabHistory')} className="expert-history" tabIndex={0}>
               {history.commits.map((commit) => (
                 <li className="expert-history__commit" key={commit.hash}>
                   <span aria-hidden="true" className={`expert-history__dot expert-history__dot--${commit.kind}`}></span>
@@ -271,7 +272,8 @@ export function ExpertToolsDialog({
               ) : null}
             </div>
             {visibleLogs.length > 0 ? (
-              <ol className="expert-logs">
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard (WCAG 2.1.1)
+              <ol aria-label={t(locale, 'expertTabLogs')} className="expert-logs" tabIndex={0}>
                 {visibleLogs.map((entry, index) => (
                   <li className={`expert-logs__entry expert-logs__entry--${entry.level}`} key={`${entry.timestamp}-${index}`}>
                     <time dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString(locale)}</time>

@@ -2,9 +2,10 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { initializeDerivedIndexDatabase, searchDerivedIndex, toFtsQuery, upsertDerivedIndexAttachment, upsertDerivedIndexDocuments } from './index-database'
+import { indexedAttachmentDates, initializeDerivedIndexDatabase, searchDerivedIndex, toFtsQuery, upsertDerivedIndexAttachment, upsertDerivedIndexDocuments } from './index-database'
 
 describe('derived search index queries', () => {
   const cleanupPaths: string[] = []
@@ -40,5 +41,24 @@ describe('derived search index queries', () => {
     expect(searchDerivedIndex(databasePath, 'tide-tables', 10).attachments.map((entry) => entry.name)).toEqual(['tide-tables.txt'])
     expect(searchDerivedIndex(databasePath, 'ledger', 10).attachments.map((entry) => entry.name)).toEqual(['tide-tables.txt'])
     expect(searchDerivedIndex(databasePath, 'NOT', 10).content.map((entry) => entry.documentId)).toEqual(['doc-1'])
+  })
+
+  it('remembers which files it has read, so the next opening does not read them again', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pecie-search-dates-'))
+    cleanupPaths.push(root)
+    const databasePath = path.join(root, 'index.sqlite')
+    initializeDerivedIndexDatabase(databasePath)
+    const file = { relativePath: 'assets/attachments/tides.txt', absolutePath: path.join(root, 'tides.txt'), name: 'tides.txt', extension: 'txt', content: 'Spring', updatedAt: '2026-12-19T10:00:00.000Z' }
+    upsertDerivedIndexAttachment(databasePath, file)
+    initializeDerivedIndexDatabase(databasePath)
+    expect([...indexedAttachmentDates(databasePath)]).toEqual([[file.relativePath, file.updatedAt]])
+
+    // An index of an earlier version has no text for some files: it asks for all of them again.
+    const earlier = new Database(databasePath)
+    earlier.pragma('user_version = 0')
+    earlier.close()
+    initializeDerivedIndexDatabase(databasePath)
+    expect([...indexedAttachmentDates(databasePath)]).toEqual([])
+    expect(searchDerivedIndex(databasePath, 'Spring', 10).attachments).toEqual([])
   })
 })

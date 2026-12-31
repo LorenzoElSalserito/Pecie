@@ -33,6 +33,7 @@
 @import './surfaces/editor-chrome.css';
 @import './surfaces/editor-preview.css';
 @import './surfaces/context.css';
+@import './surfaces/assistants.css';
 @import './surfaces/context-sections.css';
 @import './surfaces/dialogs.css';
 @import './surfaces/support-appeal.css';

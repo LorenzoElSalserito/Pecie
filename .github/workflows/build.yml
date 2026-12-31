@@ -22,12 +22,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Release tag matches the app version
+      - name: Release tag matches the app version and the CHANGELOG
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           version=$(node -p "require('./apps/desktop/package.json').version")
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match the app version $version (expected v$version)"
+            exit 1
+          fi
+          if ! node scripts/release-notes.mjs "$version" > /dev/null; then
+            echo "::error::CHANGELOG.md has no changes listed for $version, and the release page is written from it"
             exit 1
           fi
       - uses: actions/setup-node@v4
@@ -50,9 +54,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # The PDF tool bundled here needs the glibc of the system it is built on, or a later one:
+          # an older Ubuntu keeps the packages usable on Debian 12 and Ubuntu 22.04.
+          - os: ubuntu-22.04
             artifact_name: linux
-            setup_script: 'sudo apt-get update && sudo apt-get install --yes fakeroot alien rpm binutils xvfb bubblewrap && (sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true)'
+            setup_script: 'sudo apt-get update && sudo apt-get install --yes fakeroot alien rpm cpio binutils xvfb bubblewrap appstream desktop-file-utils python3-venv libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b && (sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true)'
             artifact_paths: |
               build/desktop/forge/make/**/*.deb
               build/desktop/forge/make/**/*.rpm
@@ -89,11 +95,34 @@ jobs:
           path: ${{ matrix.artifact_paths }}
           if-no-files-found: error
 
+  installed:
+    needs: package
+    # Ubuntu 24.04 lets only programs with a profile, or Chromium's own helper, isolate their processes.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          name: pecie-linux
+          path: build/desktop
+      - name: Install, start and remove the .deb
+        run: |
+          sudo apt-get update && sudo apt-get install --yes xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          xvfb-run -a node scripts/smoke-installed-deb.mjs
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: package
+    needs: [package, installed]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Release notes from the CHANGELOG
+        run: node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/release-notes.md"
       - uses: actions/download-artifact@v4
         with:
           path: release-artifacts
@@ -101,6 +130,6 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release-notes.md
           fail_on_unmatched_files: true
           files: release-artifacts/**/*

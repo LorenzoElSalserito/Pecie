@@ -543,6 +543,24 @@ export const manualPtPT: ManualContent = {
         'Se os ficheiros de um plugin instalado mudarem, o Pecie deixa de o executar até o instalar de novo.'
       ]
     },
+    aiAssistants: {
+      title: 'Assistentes de IA',
+      summary:
+        'Um assistente como o Claude ou o Codex pode trabalhar num projeto através do MCP, se quiser. Tudo está desligado até ativar um projeto.',
+      steps: [
+        'Abra {ui.settings} e escolha {ui.assistantsTitle}.',
+        'Ao lado do projeto, escolha {ui.assistantsRead} ou {ui.assistantsWrite}.',
+        'Em {ui.assistantsConnect}, escolha o seu assistente e copie o texto. Para o Claude Code execute-o num terminal; para os outros acrescente-o ao ficheiro de configuração deles e reinicie-os.',
+        'Pergunte ao assistente algo sobre o projeto, por exemplo que páginas ainda faltam rever.'
+      ],
+      tips: [
+        'Tudo acontece neste computador: o Pecie não abre ligações. É o assistente que inicia o servidor do Pecie, mesmo com o Pecie fechado. O que ele lê é enviado à empresa que o gere.',
+        'Com {ui.assistantsWrite} pode acrescentar páginas, alterar o seu texto e os seus detalhes, criar marcos e exportar com os perfis do projeto. Não pode eliminar nem mover nada, nem substituir um ficheiro exportado.',
+        'A {ui.timelineTitle} guarda uma versão anterior à primeira alteração e outra depois de cada alteração a um texto, para poder comparar e voltar atrás.',
+        'Se alterar a página que está a escrever, o seu texto fica; a versão dele está na {ui.timelineTitle}.',
+        'Escolha {ui.assistantsOff} e o assistente perde o acesso de imediato.'
+      ]
+    },
     templatePacks: {
       title: 'Pacotes de modelos',
       summary:

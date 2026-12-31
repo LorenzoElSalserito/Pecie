@@ -4,6 +4,7 @@ import { Button, Dialog } from '@pecie/ui'
 
 import { t } from '../i18n'
 import { AuthorFields, WorkspaceFields } from './SetupWizard'
+import { AssistantsSection } from './settings/AssistantsSection'
 import { ExpertModeSection } from './settings/ExpertModeSection'
 import { PluginsSection } from './settings/PluginsSection'
 import { TemplatePacksSection } from './settings/TemplatePacksSection'
@@ -49,6 +50,7 @@ export function SettingsDialog({
       },
       { id: 'settings-section-template-packs', label: t(locale, 'templatePacksTitle'), icon: 'collection' },
       { id: 'settings-section-plugins', label: t(locale, 'pluginManagerTitle'), icon: 'puzzle' },
+      { id: 'settings-section-assistants', label: t(locale, 'assistantsTitle'), icon: 'robot' },
       { id: 'settings-section-support', label: t(locale, 'sendBugReport'), icon: 'bug' },
       {
         id: 'settings-section-privacy',
@@ -140,6 +142,7 @@ export function SettingsDialog({
             locale={locale}
             showTechnicalDetails={showTechnicalDetails}
           />
+          <AssistantsSection id="settings-section-assistants" locale={locale} />
           <SupportSection
             appDataDirectory={appDataDirectory}
             currentProjectPath={currentProjectPath}

@@ -59,6 +59,12 @@ export function ReferencePane({ locale, projectPath, attachment, onClose }: Refe
     }
   }, [attachment.relativePath, isPdf, projectPath])
 
+  // Opened from a drawer that closes at once: the keyboard comes here instead of being lost with it.
+  const paneRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (document.activeElement === document.body) paneRef.current?.focus()
+  }, [])
+
   const markFailed = useCallback(() => setState({ status: 'failed' }), [])
   const openExternally = (): void => {
     void window.pecie.invokeSafe('path:openInFileManager', { path: attachment.absolutePath })
@@ -67,7 +73,7 @@ export function ReferencePane({ locale, projectPath, attachment, onClose }: Refe
   const kind = state.status === 'ready' ? state.preview.kind : isPdf ? 'pdf' : 'unsupported'
 
   return (
-    <section aria-label={t(locale, 'referencePaneLabel')} className="reference-pane" data-testid="reference-pane">
+    <section aria-label={t(locale, 'referencePaneLabel')} className="reference-pane" data-testid="reference-pane" ref={paneRef} tabIndex={-1}>
       <header className="reference-pane__header">
         <Icon className="reference-pane__icon" name={ICON_BY_KIND[kind]} />
         <h2 className="reference-pane__title" title={attachment.name}>

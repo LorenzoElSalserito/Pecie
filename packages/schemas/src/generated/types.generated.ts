@@ -853,6 +853,59 @@ export interface OrganizationPolicySummary {
   allowOtherPublishers: boolean
 }
 
+export type AssistantAccess = 'read' | 'write'
+
+export type ListAssistantProjectsRequest = Record<string, never>
+
+export interface AssistantProject {
+  projectPath: string
+  title: string
+  access: AssistantAccess | 'off'
+}
+
+export interface ListAssistantProjectsResponse {
+  /** False when the rules of the organisation keep assistants out. */
+  allowed: boolean
+  /** The recent projects, then the shared ones that left that list. */
+  projects: AssistantProject[]
+}
+
+export interface SetAssistantAccessRequest {
+  projectPath: string
+  access: AssistantAccess | 'off'
+}
+
+export interface GetAssistantLaunchRequest {
+  projectPath: string
+}
+
+/** How an assistant starts the server of one project. */
+export interface AssistantLaunch {
+  command: string
+  args: string[]
+  env: Record<string, string>
+  platform: string
+}
+
+export interface RefreshProjectRequest {
+  projectPath: string
+  /** The pages that changed outside the app, to search in their new text. */
+  documentIds: string[]
+}
+
+export interface RefreshProjectResponse {
+  binder: BinderDocument
+  project: ProjectMetadata
+}
+
+export interface LoadDocumentsRequest {
+  projectPath: string
+}
+
+export interface LoadDocumentsResponse {
+  documents: DocumentRecord[]
+}
+
 export type ListPublisherKeysRequest = Record<string, never>
 
 export interface ListPublisherKeysResponse {
@@ -1993,6 +2046,26 @@ export type IpcContractMap = {
   'policy:get': {
     request: GetOrganizationPolicyRequest
     response: OrganizationPolicySummary
+  }
+  'assistants:list': {
+    request: ListAssistantProjectsRequest
+    response: ListAssistantProjectsResponse
+  }
+  'assistants:setAccess': {
+    request: SetAssistantAccessRequest
+    response: ListAssistantProjectsResponse
+  }
+  'assistants:launch': {
+    request: GetAssistantLaunchRequest
+    response: AssistantLaunch
+  }
+  'project:refresh': {
+    request: RefreshProjectRequest
+    response: RefreshProjectResponse
+  }
+  'project:loadDocuments': {
+    request: LoadDocumentsRequest
+    response: LoadDocumentsResponse
   }
   'publisherKeys:list': {
     request: ListPublisherKeysRequest

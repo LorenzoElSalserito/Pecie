@@ -8,6 +8,7 @@ import type {
   AuthorProfile,
   BinderNode,
   CreateProjectResponse,
+  DocumentChangedEvent,
   DocumentRecord,
   DiffDocumentResponse,
   ListTimelineResponse,
@@ -214,16 +215,19 @@ export type BinderPanelProps = {
   onOpenAttachment: (attachment: AttachmentRecord) => void
   onImportAttachments: (paths?: string[]) => Promise<void>
   onOpenGlobalSearch: () => void
-  onAbsorbSupportNode: (payload: {
-    sourceNodeId: string
-    targetDocumentId: string
-    insertion: 'prepend' | 'append' | 'offset'
-    offset?: number
-  }) => Promise<AbsorbBinderNodeResponse>
+  onAbsorbSupportNode: AbsorbSupportNode
   dirtyDocumentId?: string | null
   /** How many pages outside these nodes link into them with `[[Title]]`. */
   countIncomingTextLinks: (nodeIds: Set<string>) => number
 }
+
+/** Joins a note to a page. Null when it could not be done, and the person was told why. */
+export type AbsorbSupportNode = (payload: {
+  sourceNodeId: string
+  targetDocumentId: string
+  insertion: 'prepend' | 'append' | 'offset'
+  offset?: number
+}) => Promise<AbsorbBinderNodeResponse | null>
 
 export type EditorSurfaceProps = {
   locale: SupportedLocale
@@ -234,18 +238,13 @@ export type EditorSurfaceProps = {
   authorProfile: AuthorProfile
   ingestedDocumentId?: string | null
   onImportAttachments?: (paths?: string[]) => Promise<void>
-  onAbsorbSupportNode?: (payload: {
-    sourceNodeId: string
-    targetDocumentId: string
-    insertion: 'prepend' | 'append' | 'offset'
-    offset?: number
-  }) => Promise<DocumentRecord | void>
+  onAbsorbSupportNode?: AbsorbSupportNode
   preferences: WorkspacePreferences
   onPreferencesChange: (preferences: WorkspacePreferences) => void
   onUpdateAppSettings: (settings: AppSettings) => Promise<void>
   onDocumentSaved: (document: DocumentRecord) => void
   onManualSaved: () => void
-  onExternalDocumentChange?: (outcome: ExternalChangeOutcome) => void
+  onExternalDocumentChange?: (outcome: ExternalChangeOutcome, source: DocumentChangedEvent['source'], otherPage?: string) => void
   onBodySnapshot: (body: string) => void
   onSaveStateChange?: (saveState: SaveState, documentId: string | null) => void
   onWordCountChange?: (wordCount: number, documentId: string | null) => void
@@ -380,6 +379,7 @@ export type CorkboardViewProps = {
 
 export type ScriveningsViewProps = {
   locale: SupportedLocale
+  projectPath: string
   title: string
   /** Every page of the project in binder order, with its depth for the page picker. */
   documents: Array<WorkspaceDocumentSummary & { depth: number }>

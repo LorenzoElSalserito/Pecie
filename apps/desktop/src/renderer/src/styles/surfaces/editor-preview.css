@@ -31,14 +31,14 @@
   display: block;
   max-width: 100%;
   height: auto;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--pecie-color-borderSubtle);
   border-radius: var(--pecie-radius-md);
   background: var(--pecie-palette-white);
 }
 
 .markdown-render .visual-block figcaption {
   margin-top: var(--pecie-space-sm);
-  color: var(--text-muted);
+  color: var(--pecie-color-textMuted);
   font-size: 0.85rem;
 }
 

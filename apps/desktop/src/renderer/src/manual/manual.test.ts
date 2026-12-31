@@ -81,6 +81,7 @@ const FEATURE_TOPICS: Record<string, ManualTopicId> = {
   'prepare uninstall': 'privacyData',
   templatePacks: 'templatePacks',
   plugins: 'plugins',
+  'AI assistants: access and connection': 'aiAssistants',
   'expert mode': 'expertMode',
   'guide center and guided tours': 'helpAndSupport',
   'bug report and data folder': 'helpAndSupport',

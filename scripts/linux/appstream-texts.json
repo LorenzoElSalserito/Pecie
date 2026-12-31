@@ -1,0 +1,34 @@
+{
+  "en": {
+    "summary": "Plan, write and export long documents",
+    "description": "Pecie keeps structure, drafts, research, citations and history of a book, a thesis or a report in one project folder on your computer, and exports it to PDF, Word, LibreOffice, e-book, web and LaTeX. It works without an account and without a connection."
+  },
+  "it": {
+    "summary": "Progetta, scrivi ed esporta documenti lunghi",
+    "description": "Pecie tiene struttura, bozze, ricerche, citazioni e cronologia di un libro, una tesi o una relazione in una sola cartella sul tuo computer, e la esporta in PDF, Word, LibreOffice, e-book, web e LaTeX. Funziona senza account e senza connessione."
+  },
+  "de": {
+    "summary": "Lange Texte planen, schreiben und exportieren",
+    "description": "Pecie hält Gliederung, Entwürfe, Recherche, Zitate und Verlauf eines Buchs, einer Abschlussarbeit oder eines Berichts in einem Projektordner auf Ihrem Computer zusammen und exportiert nach PDF, Word, LibreOffice, E-Book, Web und LaTeX. Ohne Konto und ohne Verbindung."
+  },
+  "es": {
+    "summary": "Planifica, escribe y exporta documentos largos",
+    "description": "Pecie reúne la estructura, los borradores, la investigación, las citas y el historial de un libro, una tesis o un informe en una sola carpeta de tu ordenador, y lo exporta a PDF, Word, LibreOffice, libro electrónico, web y LaTeX. Funciona sin cuenta y sin conexión."
+  },
+  "fr": {
+    "summary": "Préparer, écrire et exporter de longs documents",
+    "description": "Pecie réunit la structure, les brouillons, les recherches, les citations et l’historique d’un livre, d’un mémoire ou d’un rapport dans un seul dossier sur votre ordinateur, et l’exporte en PDF, Word, LibreOffice, livre numérique, web et LaTeX. Sans compte et sans connexion."
+  },
+  "nl": {
+    "summary": "Plan, schrijf en exporteer lange documenten",
+    "description": "Pecie houdt structuur, concepten, onderzoek, citaten en geschiedenis van een boek, scriptie of rapport bij elkaar in één projectmap op je computer, en exporteert naar PDF, Word, LibreOffice, e-boek, web en LaTeX. Zonder account en zonder verbinding."
+  },
+  "pl": {
+    "summary": "Planuj, pisz i eksportuj długie dokumenty",
+    "description": "Pecie trzyma strukturę, szkice, materiały, cytowania i historię książki, pracy dyplomowej lub raportu w jednym folderze na Twoim komputerze i eksportuje do PDF, Worda, LibreOffice, e-booka, strony WWW i LaTeX. Działa bez konta i bez połączenia."
+  },
+  "pt": {
+    "summary": "Planear, escrever e exportar documentos longos",
+    "description": "O Pecie reúne a estrutura, os rascunhos, a investigação, as citações e o histórico de um livro, uma tese ou um relatório numa só pasta no seu computador, e exporta para PDF, Word, LibreOffice, livro eletrónico, web e LaTeX. Funciona sem conta e sem ligação."
+  }
+}

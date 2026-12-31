@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -1441,5 +1441,38 @@ describe('ProjectService', () => {
     expect(added.document.body).toBe('# Kapitel 2\n\n## Ziel\n\n## Entwicklung\n\n## Abschluss\n')
     const untitled = await service.addBinderNode({ projectPath: german.projectPath, parentId: 'manuscript', nodeType: 'folder' })
     expect(untitled.createdNode.title).toBe('Neuer Ordner')
+  })
+
+  it('reads for the search only the files added or changed since the last time', async () => {
+    const baseDirectory = await mkdtemp(path.join(tmpdir(), 'pecie-project-service-'))
+    cleanupPaths.push(baseDirectory)
+    const dates = new Map<string, string>()
+    const read: string[] = []
+    const service = new ProjectService(undefined, {
+      ...noopIndexAdapter,
+      upsertAttachment: (_databasePath, { relativePath, content, updatedAt }) => {
+        dates.set(relativePath, updatedAt)
+        read.push(content)
+      },
+      attachmentDates: () => dates
+    })
+    const { projectPath } = await service.createProject({
+      directory: baseDirectory,
+      projectName: 'harbour',
+      title: 'Harbour Lights',
+      language: 'en-US',
+      template: 'blank',
+      authorProfile: { name: 'Ada Writer', role: 'writer', preferredLanguage: 'en-US' }
+    })
+    for (const name of ['tides', 'berths']) await writeFile(path.join(projectPath, 'assets/attachments', `${name}.txt`), name)
+
+    await service.indexAttachments(projectPath)
+    expect(read.splice(0).sort()).toEqual(['berths', 'tides'])
+    await service.indexAttachments(projectPath)
+    expect(read).toEqual([])
+    await writeFile(path.join(projectPath, 'assets/attachments', 'tides.txt'), 'spring tides')
+    await utimes(path.join(projectPath, 'assets/attachments', 'tides.txt'), new Date(), new Date(Date.now() + 1_000))
+    await service.indexAttachments(projectPath)
+    expect(read).toEqual(['spring tides'])
   })
 })

@@ -33,8 +33,7 @@
         ]
       }
     ],
-    "signAndEditExecutable": false,
-    "signDlls": false
+    "signAndEditExecutable": false
   },
   "nsis": {
     "oneClick": false,

@@ -6,9 +6,12 @@ import { is } from '@electron-toolkit/utils'
 import {
   AppSettingsService,
   AppLoggerService,
+  AssistantAccessStore,
+  CITATION_TURNS,
   CitationService,
   ExportService,
   GitAdapter,
+  HISTORY_TURNS,
   HistoryService,
   PreviewService,
   PrivacyService,
@@ -16,22 +19,30 @@ import {
   organizationPolicyFile,
   PluginPackService,
   PluginService,
+  PROJECT_TURNS,
   ProjectFileSystem,
+  ProjectLock,
   ProjectService,
+  RESEARCH_TURNS,
   ResearchService,
   ShareService,
   PublisherKeyStore,
   TemplatePackService,
   ExportRuntimeResolver,
+  registerAssistantHandlers,
   registerPluginPackHandlers,
   registerProjectHandlers,
   registerSettingsHandlers,
   registerShellHandlers,
   registerTemplatePackHandlers,
+  followChanges,
+  installAssistantServer,
   mainProcessText,
+  ownAppImage,
+  type AssistantServerOptions,
   type MainProcessText
 } from '@pecie/infrastructure'
-import type { DocumentChangedEvent } from '@pecie/schemas'
+import type { DocumentChangedEvent, ProjectChangedEvent } from '@pecie/schemas'
 import desktopPackage from '../../package.json'
 import appIconPath from '../renderer/src/asset/Icon.png'
 import splashLogoSvg from '../renderer/src/asset/Icon.svg?raw'
@@ -174,10 +185,16 @@ function createWindow(splashWindow: BrowserWindow | null): void {
 
   saveTextBeforeClose(mainWindow)
 
-  mainWindow.on('ready-to-show', () => {
+  // The first frame may never be drawn, for example behind a locked screen: a loaded page is enough.
+  let revealed = false
+  const reveal = (): void => {
+    if (revealed) return
+    revealed = true
     splashWindow?.close()
     mainWindow.show()
-  })
+  }
+  mainWindow.once('ready-to-show', reveal)
+  mainWindow.webContents.once('did-finish-load', reveal)
 
   // The app window never leaves the app: a link inside a viewed document must not replace it.
   // External links reach the system browser through the window-open handler below.
@@ -254,6 +271,27 @@ function createExportService(projectFileSystem: ProjectFileSystem): ExportServic
   ])
 }
 
+function sendToWindows(channel: 'document:changed', change: DocumentChangedEvent): void
+function sendToWindows(channel: 'project:changed', change: ProjectChangedEvent): void
+function sendToWindows(channel: string, change: unknown): void {
+  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, change)
+}
+
+function assistantServerOptions(dataDirectory: string): AssistantServerOptions {
+  return {
+    source: join(__dirname, 'mcp/pecie-mcp.cjs'),
+    dataDirectory,
+    execPath: process.execPath,
+    appImage: ownAppImage(process),
+    testEnvironment: app.isPackaged
+      ? undefined
+      : {
+          PECIE_RESOURCES_DIR: join(__dirname, '../../resources'),
+          ...(process.env.PECIE_POLICY_FILE ? { PECIE_POLICY_FILE: process.env.PECIE_POLICY_FILE } : {})
+        }
+  }
+}
+
 async function startApp(): Promise<void> {
   app.setAppUserModelId('com.pecie.desktop')
   const appDataDirectory = await configureAppStorage()
@@ -261,11 +299,16 @@ async function startApp(): Promise<void> {
   const logger = new AppLoggerService(appDataDirectory)
   const appSettingsService = new AppSettingsService(appDataDirectory, app.getPath('documents'), app.getLocale())
   const projectFileSystem = new ProjectFileSystem()
-  const citationService = new CitationService(projectFileSystem)
-  const researchService = new ResearchService(projectFileSystem)
   const shareService = new ShareService(projectFileSystem)
-  const historyService = new HistoryService(projectFileSystem, new GitAdapter(), logger)
-  const projectService = new ProjectService(projectFileSystem, undefined, logger, historyService)
+  // An assistant's server writes in the same projects from another process.
+  const projectLock = new ProjectLock(join(appDataDirectory, 'locks'))
+  const citationService = projectLock.guard(new CitationService(projectFileSystem), CITATION_TURNS)
+  const researchService = projectLock.guard(new ResearchService(projectFileSystem), RESEARCH_TURNS)
+  const historyService = projectLock.guard(new HistoryService(projectFileSystem, new GitAdapter(), logger), HISTORY_TURNS)
+  const projectService = projectLock.guard(
+    new ProjectService(projectFileSystem, undefined, logger, historyService),
+    PROJECT_TURNS
+  )
   const privacyService = new PrivacyService(appDataDirectory, projectFileSystem, projectService, logger)
   // Packs are matched against the version in package.json: app.getVersion() is not it when Electron runs the sources.
   // Only an app run from its sources, as the tests do, reads its rules from somewhere else.
@@ -292,15 +335,14 @@ async function startApp(): Promise<void> {
           authorProfile: await appSettingsService.getAuthorProfile(),
           saveMode: 'autosave'
         })
-        const change: DocumentChangedEvent = { projectPath, documentId }
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send('document:changed', change)
-        }
+        sendToWindows('document:changed', { projectPath, documentId, source: 'plugin', textChanged: markdown.trim() !== document.body.trim() })
       }
     }
   }, pluginPackService)
   registerSettingsHandlers(appSettingsService, privacyService, logger)
   registerPluginPackHandlers(pluginPackService, pluginService, appSettingsService, logger)
+  const assistantAccess = new AssistantAccessStore(appDataDirectory)
+  const assistantServer = assistantServerOptions(appDataDirectory)
   const templatePackService = new TemplatePackService(appDataDirectory, desktopPackage.version, publisherKeys)
   registerTemplatePackHandlers(
     templatePackService,
@@ -317,8 +359,11 @@ async function startApp(): Promise<void> {
     appSettingsService,
     pluginService,
     templatePackService,
+    projectLock,
+    assistantAccess,
     logger
   )
+  registerAssistantHandlers(assistantAccess, assistantServer, policy, appSettingsService, logger)
   registerShellHandlers(
     createExportService(projectFileSystem),
     new PreviewService(projectFileSystem),
@@ -326,6 +371,23 @@ async function startApp(): Promise<void> {
     pluginService,
     logger,
     appDataDirectory
+  )
+
+  followChanges(appDataDirectory, (change) => {
+    for (const documentId of change.documentIds) {
+      sendToWindows('document:changed', { projectPath: change.projectPath, documentId, source: 'assistant', textChanged: change.textChanged })
+    }
+    sendToWindows('project:changed', change)
+  })
+  // Assistants keep the path they were given: after an update, this version's server takes its place there.
+  await installAssistantServer(assistantServer).catch((error: unknown) =>
+    logger.log({
+      level: 'warn',
+      category: 'settings',
+      event: 'assistant-server-install',
+      message: 'The server for AI assistants could not be put in place.',
+      context: { error: error instanceof Error ? error.message : String(error) }
+    })
   )
 
   const locale = await appSettingsService.getLocale()

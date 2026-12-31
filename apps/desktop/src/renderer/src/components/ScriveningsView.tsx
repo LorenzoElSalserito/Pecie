@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { countWords } from '@pecie/domain'
 import { Button, Icon } from '@pecie/ui'
 
 import { t } from '../i18n'
-import { registerPendingText } from '../hooks/pending-saves'
+import { caretAfterChange } from '../hooks/external-document-change'
+import { pageBeingWritten, registerPendingText, withAddedText } from '../hooks/pending-saves'
 import type { ScriveningsViewProps } from './types'
-import { getWordCount } from './utils'
+import { wordCountText } from './utils'
 
 type SheetState = 'saved' | 'dirty' | 'saving' | 'error'
 
@@ -20,6 +22,7 @@ function fitToContent(textarea: HTMLTextAreaElement | null): void {
 
 export function ScriveningsView({
   locale,
+  projectPath,
   title,
   documents,
   scopeDocumentIds,
@@ -32,8 +35,12 @@ export function ScriveningsView({
   const [sheetStates, setSheetStates] = useState<Record<string, SheetState>>({})
   const [pickerOpen, setPickerOpen] = useState(false)
   const timersRef = useRef(new Map<string, number>())
+  const onSaveDocumentRef = useRef(onSaveDocument)
+  onSaveDocumentRef.current = onSaveDocument
   const draftsRef = useRef(drafts)
   draftsRef.current = drafts
+  /** Where the caret of the sheet being written goes once a note has reached it. */
+  const caretRef = useRef<{ area: HTMLTextAreaElement; caret: number } | null>(null)
 
   // A new selection in the binder starts a new composite; ticking pages here refines it.
   const scopeKey = scopeDocumentIds.join('|')
@@ -42,17 +49,20 @@ export function ScriveningsView({
   }, [scopeKey])
 
   const sheets = useMemo(() => documents.filter((document) => chosenIds.has(document.documentId)), [chosenIds, documents])
+  const sheetsRef = useRef(sheets)
+  sheetsRef.current = sheets
 
   const saveSheet = useCallback(
     async (documentId: string): Promise<boolean> => {
       const timer = timersRef.current.get(documentId)
       if (timer !== undefined) window.clearTimeout(timer)
       timersRef.current.delete(documentId)
+      await pageBeingWritten()
       const body = draftsRef.current[documentId]
       if (body === undefined) return true
       setSheetStates((current) => ({ ...current, [documentId]: 'saving' }))
       try {
-        await onSaveDocument(documentId, body)
+        await onSaveDocumentRef.current(documentId, body)
         setDrafts((current) => {
           if (current[documentId] !== body) return current
           const next = { ...current }
@@ -66,43 +76,60 @@ export function ScriveningsView({
         return false
       }
     },
-    [onSaveDocument]
+    []
   )
 
   const saveAll = useCallback(() => {
     for (const documentId of Object.keys(draftsRef.current)) void saveSheet(documentId)
   }, [saveSheet])
 
-  useEffect(
-    () =>
-      registerPendingText(async () => {
-        // One at a time: every save also updates the project's own files.
-        let saved = true
-        for (const documentId of Object.keys(draftsRef.current)) saved = (await saveSheet(documentId)) && saved
-        return saved
-      }),
+  const updateDraft = useCallback(
+    (documentId: string, body: string): void => {
+      // A save may read it before React has drawn it, or when the view is no longer on the screen.
+      draftsRef.current = { ...draftsRef.current, [documentId]: body }
+      setDrafts((current) => ({ ...current, [documentId]: body }))
+      setSheetStates((current) => ({ ...current, [documentId]: 'dirty' }))
+      const existing = timersRef.current.get(documentId)
+      if (existing !== undefined) window.clearTimeout(existing)
+      timersRef.current.set(
+        documentId,
+        window.setTimeout(() => void saveSheet(documentId), AUTOSAVE_DELAY_MS)
+      )
+    },
     [saveSheet]
   )
 
-  // Leaving the view never drops what was typed.
+  // Leaving the view never drops what was typed, nor a note on its way to a page.
   useEffect(() => {
+    const saveDrafts = async (): Promise<boolean> => {
+      // One at a time: every save also updates the project's own files.
+      let saved = true
+      for (const documentId of Object.keys(draftsRef.current)) saved = (await saveSheet(documentId)) && saved
+      return saved
+    }
+    const unregister = registerPendingText(saveDrafts, ({ documentId, body }, writtenIn) => {
+      const sheet = sheetsRef.current.find((document) => document.documentId === documentId)
+      if (!sheet || writtenIn !== projectPath) return
+      const onScreen = draftsRef.current[documentId] ?? sheet.body
+      const text = withAddedText(onScreen, sheet.body, body)
+      const area = window.document.activeElement
+      if (area instanceof HTMLTextAreaElement && area.dataset.sheet === documentId) {
+        caretRef.current = { area, caret: caretAfterChange(onScreen, text, area.selectionStart) }
+      }
+      updateDraft(documentId, text)
+    })
     const timers = timersRef.current
     return () => {
       for (const timer of timers.values()) window.clearTimeout(timer)
-      for (const documentId of Object.keys(draftsRef.current)) void saveSheet(documentId)
+      void saveDrafts().finally(unregister)
     }
-  }, [saveSheet])
+  }, [projectPath, saveSheet, updateDraft])
 
-  const updateDraft = (documentId: string, body: string): void => {
-    setDrafts((current) => ({ ...current, [documentId]: body }))
-    setSheetStates((current) => ({ ...current, [documentId]: 'dirty' }))
-    const existing = timersRef.current.get(documentId)
-    if (existing !== undefined) window.clearTimeout(existing)
-    timersRef.current.set(
-      documentId,
-      window.setTimeout(() => void saveSheet(documentId), AUTOSAVE_DELAY_MS)
-    )
-  }
+  // A text put in from outside sends the caret to its end.
+  useLayoutEffect(() => {
+    caretRef.current?.area.setSelectionRange(caretRef.current.caret, caretRef.current.caret)
+    caretRef.current = null
+  }, [drafts])
 
   const toggleChosen = (documentId: string): void => {
     setChosenIds((current) => {
@@ -175,7 +202,7 @@ export function ScriveningsView({
                 <header className="scrivenings-sheet__header">
                   <h3 id={`scrivenings-title-${document.documentId}`}>{document.title}</h3>
                   <span className="scrivenings-sheet__meta">
-                    {getWordCount(body).toLocaleString(locale)} {t(locale, 'wordCount').toLowerCase()}
+                    {wordCountText(locale, countWords(body))}
                     {label ? (
                       <span className={`scrivenings-sheet__state scrivenings-sheet__state--${state}`} role={state === 'error' ? 'alert' : 'status'}>
                         {label}
@@ -189,6 +216,7 @@ export function ScriveningsView({
                 <textarea
                   aria-label={t(locale, 'scriveningsSheetLabel', { title: document.title })}
                   className="scrivenings-sheet__content"
+                  data-sheet={document.documentId}
                   onBlur={() => void saveSheet(document.documentId)}
                   onKeyDown={(event) => {
                     // Ctrl+S saves every sheet, as it saves the page in the editor.

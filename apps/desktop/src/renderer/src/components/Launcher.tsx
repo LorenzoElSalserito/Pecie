@@ -222,7 +222,7 @@ export function Launcher({
           >
             <div className="quick-resume-banner__copy">
               <span className="quick-resume-banner__label">{t(locale, 'quickResume')}</span>
-              <strong>{lastProjectName}</strong>
+              <strong title={lastProjectName}>{lastProjectName}</strong>
               {quickResumeDetails ? (
                 <>
                   <span className="quick-resume-banner__snippet">{quickResumeDetails.lastEditedSnippet}</span>
